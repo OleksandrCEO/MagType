@@ -218,7 +218,10 @@ class MagTypeDaemon:
                 audio,
                 beam_size=5,
                 language=self.config.lang,
-                initial_prompt=self.vocabulary or None
+                # fine-tunes trained on bare <|notimestamps|> labels lose text and loop on timestamps or any prompt
+                initial_prompt=None if self.config.no_timestamps else self.vocabulary or None,
+                without_timestamps=self.config.no_timestamps,
+                condition_on_previous_text=not self.config.no_timestamps
             )
 
             if self.config.lang is None:
@@ -257,6 +260,8 @@ if __name__ == "__main__":
     parser.add_argument("--lang", type=str, default=None, help="Force language (uk, en). Default: Auto")
     parser.add_argument("--model", type=str, default="large-v3-turbo")
     parser.add_argument("--device", type=str, default="cuda")
+    parser.add_argument("--no-timestamps", action="store_true",
+                        help="For models trained without timestamps/prompts (e.g. turbo-uk); skips vocabulary")
 
     args = parser.parse_args()
 

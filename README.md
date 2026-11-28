@@ -144,6 +144,9 @@ python main.py --daemon --lang uk
 # Use specific model
 python main.py --daemon --model medium
 
+# Local CTranslate2 model trained without timestamps (e.g. a converted whisper-large-v3-turbo-uk)
+python main.py --daemon --model /var/lib/magtype/models/whisper-large-v3-turbo-uk-ct2 --lang uk --no-timestamps
+
 # CPU-only mode
 python main.py --daemon --device cpu
 ```
