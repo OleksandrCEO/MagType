@@ -265,6 +265,16 @@ export component Field inherits Rectangle {
             accessible-role: text-input;
             accessible-label: root.label;
             accessible-placeholder-text: root.placeholder;
+            // Slint knows Ctrl+C, V, X, A by the letter. These are the letters of the same keys in the Ukrainian and
+            // Russian layouts; there is no function for Ctrl+Z
+            key-pressed(event) => {
+                if (!event.modifiers.control || event.modifiers.alt || event.modifiers.shift) { return reject; }
+                if (event.text == "м" || event.text == "М") { self.paste(); return accept; }
+                if (event.text == "с" || event.text == "С") { self.copy(); return accept; }
+                if (event.text == "ч" || event.text == "Ч") { self.cut(); return accept; }
+                if (event.text == "ф" || event.text == "Ф") { self.select-all(); return accept; }
+                reject
+            }
             // Keeps the cursor in sight when the text is wider than the field
             cursor-position-changed(cursor) => {
                 if (cursor.x + self.x < 0px) {

@@ -425,15 +425,22 @@ mod tests {
     use std::{env, fs};
 
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-    use slint::platform::{Platform, WindowAdapter};
+    use slint::platform::{Clipboard, Key, Platform, WindowAdapter, WindowEvent};
 
     use super::*;
 
-    struct Headless;
+    #[derive(Default)]
+    struct Headless(RefCell<String>);
 
     impl Platform for Headless {
         fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
             Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+        }
+        fn set_clipboard_text(&self, text: &str, _: Clipboard) {
+            self.0.replace(text.into());
+        }
+        fn clipboard_text(&self, _: Clipboard) -> Option<String> {
+            Some(self.0.borrow().clone())
         }
     }
 
@@ -444,7 +451,7 @@ mod tests {
     /// One test: Slint takes one platform per process, and only on one thread.
     #[test]
     fn the_window_changes_the_files() {
-        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        slint::platform::set_platform(Box::new(Headless::default())).unwrap();
         let folder = env::temp_dir().join(format!("magtype-window-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let (words, replacements) = (folder.join("vocabulary.txt"), folder.join("replacements.txt"));
@@ -485,6 +492,36 @@ mod tests {
         edit(0, "Claude", "клауд");
         assert_eq!(rules(&window), [("Rust".to_string(), "раст".to_string())]);
         assert_eq!(fs::read_to_string(&replacements).unwrap(), "Rust: раст\n");
+
+        // The keys of the clipboard work in the Ukrainian layout too, where C, V, X, A give с, м, ч, ф
+        let press = |key: SharedString| window.window().dispatch_event(WindowEvent::KeyPressed { text: key });
+        let release = |key: SharedString| window.window().dispatch_event(WindowEvent::KeyReleased { text: key });
+        let control = |key: &str| {
+            press(Key::Control.into());
+            press(key.into());
+            release(key.into());
+            release(Key::Control.into());
+        };
+        window.set_section(Section::Replacements);
+        window.show().unwrap();
+        window.window().set_size(slint::PhysicalSize::new(940, 780));
+        window.invoke_add_rule();
+        window.window().dispatch_event(WindowEvent::PointerMoved { position: Default::default() });
+        press("Q".into()); // the new rule has the focus
+        assert_eq!(rules(&window)[0].0, "Q");
+        for (all, copy, cut, paste) in [("a", "c", "x", "v"), ("ф", "с", "ч", "м"), ("Ф", "С", "Ч", "М")] {
+            control(all);
+            control(copy);
+            control(paste);
+            control(paste);
+            assert_eq!(rules(&window)[0].0, "QQ", "{paste}");
+            control(all);
+            control(cut);
+            assert_eq!(rules(&window)[0].0, "", "{cut}");
+            press("Q".into());
+        }
+        assert_eq!(fs::read_to_string(&replacements).unwrap(), "Q:\nRust: раст\n");
+        window.invoke_drop_rule(0);
 
         // Another model: asked for once, in the settings only when it is loaded
         settings.borrow_mut().loaded = true;
