@@ -2,6 +2,8 @@
 //!
 //! Every file is pinned to a commit of its repository and checked against its sha256 after the download, so what runs
 //! is exactly what was measured. Sizes and hashes are from the Hugging Face Hub, the same as in magscribe.
+//!
+//! TinyASR comes with the program: MAGTYPE_TINYASR_DIR names its folder during the build.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -10,9 +12,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
+use aws_lc_rs::digest::{Context, SHA256};
 
-use crate::{config, engine};
+use crate::config;
 
 pub struct Model {
     pub id: &'static str,
@@ -33,8 +35,11 @@ pub struct ModelFile {
 }
 
 pub const TINYASR: &str = "tinyasr";
+/// The model and the voice detector
+pub const TINYASR_FILES: [&str; 2] =
+    [concat!(env!("MAGTYPE_TINYASR_DIR"), "/en-ru-uk.tzf"), concat!(env!("MAGTYPE_TINYASR_DIR"), "/silero_vad.onnx")];
 
-pub const MODELS: [Model; 5] = [
+pub static MODELS: [Model; 5] = [
     Model {
         id: TINYASR,
         name: "TinyASR",
@@ -109,7 +114,7 @@ impl Model {
     /// Whether the model can be used right now. A finished download only gets its name after the hash matched.
     pub fn ready(&self) -> bool {
         match self.file {
-            None => engine::tinyasr_available(),
+            None => TINYASR_FILES.iter().all(|file| Path::new(file).is_file()),
             Some(_) => self.path().is_some(),
         }
     }
@@ -220,14 +225,14 @@ fn fetch(
 }
 
 fn hash(path: &Path) -> io::Result<String> {
-    let (mut file, mut hasher, mut buffer) = (File::open(path)?, Sha256::new(), vec![0; 1 << 20]);
+    let (mut file, mut hasher, mut buffer) = (File::open(path)?, Context::new(&SHA256), vec![0; 1 << 20]);
     loop {
         match file.read(&mut buffer)? {
             0 => break,
             count => hasher.update(&buffer[..count]),
         }
     }
-    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(hasher.finish().as_ref().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 fn part_name(file: &ModelFile) -> String {

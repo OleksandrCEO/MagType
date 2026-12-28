@@ -6,7 +6,7 @@ import { Button, Choice, Field, Hint, Icon, IconButton, Icons, Label, Pressable,
 import "fonts/InterVariable.ttf";
 import "fonts/GeistMono-Regular.ttf";
 
-export { Theme }
+export { Choice, Theme }
 export * from "tray.slint";
 
 export enum Section { general, models, words, replacements }
@@ -208,6 +208,7 @@ export component SettingsWindow inherits Window {
         triggered => { root.check-downloads(); }
     }
 
+    in property <[Choice]> languages;
     in property <string> language;
     // Whether the model in use can tell the language by itself
     in property <bool> detects-language;
@@ -341,12 +342,7 @@ export component SettingsWindow inherits Window {
                         name: "Мова диктування";
                         hint: root.detects-language ? "Whisper може визначити мову сама." : "TinyASR мову сама не визначає.";
                         Segments {
-                            choices: [
-                                { id: "auto", label: "Авто" },
-                                { id: "uk", label: "Українська" },
-                                { id: "ru", label: "Російська" },
-                                { id: "en", label: "Англійська" },
-                            ];
+                            choices: root.languages;
                             value: root.language;
                             disabled: root.detects-language ? "" : "auto";
                             picked(language) => { root.set-language(language); }

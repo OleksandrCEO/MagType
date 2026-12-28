@@ -2,6 +2,8 @@
 
 use crate::config::{insert, is_entry, replace};
 
+pub const FILE: &str = "vocabulary.txt";
+
 /// Every term once, in the order of the file: the first ones matter most to Whisper.
 pub fn terms(text: &str) -> Vec<String> {
     let mut terms: Vec<String> = Vec::new();

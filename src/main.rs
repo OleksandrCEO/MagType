@@ -3,6 +3,7 @@
 mod app;
 mod audio;
 mod config;
+mod desktop;
 mod engine;
 mod ipc;
 mod models;
@@ -66,14 +67,13 @@ fn transcribe(file: &Path, options: &[&str]) -> Result<String, String> {
             _ => return Err(USAGE.to_string()),
         }
     }
-    let config = config::dir()?;
-    let vocabulary = vocabulary::terms(&config::read(&config.join("vocabulary.txt"))?);
     let sound = read_sound(file)?;
     let mut engine = engine::load(model, true)?;
     let start = Instant::now();
-    let text = engine.transcribe(&mut sound.chunks(CHUNK).map(<[f32]>::to_vec), lang, &vocabulary)?;
+    let mut chunks = sound.chunks(CHUNK).map(<[f32]>::to_vec);
+    let text = engine::recognize(&mut *engine, &mut chunks, lang, &config::dir()?)?;
     eprintln!("[time] {:.1} s", start.elapsed().as_secs_f32());
-    Ok(replacements::apply(&text, &config.join("replacements.txt")))
+    Ok(text)
 }
 
 /// Any file ffmpeg can decode, as 16 kHz mono samples in [-1, 1].

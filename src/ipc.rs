@@ -1,7 +1,8 @@
 //! One daemon per user, and how `magtype --toggle` reaches it.
 
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, DirBuilder, File, TryLockError};
 use std::io::{Read, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -33,7 +34,7 @@ pub fn claim() -> Result<Daemon, String> {
 
 fn claim_in(folder: PathBuf) -> Result<Daemon, String> {
     let failed = |e: std::io::Error| format!("cannot use {}: {e}", folder.display());
-    fs::create_dir_all(&folder).map_err(failed)?;
+    DirBuilder::new().recursive(true).mode(0o700).create(&folder).map_err(failed)?;
     let lock = File::create(folder.join("daemon.lock")).map_err(failed)?;
     match lock.try_lock() {
         Ok(()) => {}
@@ -75,9 +76,18 @@ pub fn send(command: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc::channel;
 
     use super::*;
+
+    #[test]
+    fn only_this_user_enters_the_folder() {
+        let folder = env::temp_dir().join(format!("magtype-private-{}", std::process::id()));
+        let _daemon = claim_in(folder.clone()).unwrap();
+        assert_eq!(fs::metadata(&folder).unwrap().permissions().mode() & 0o777, 0o700);
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn there_is_one_daemon_and_it_hears() {

@@ -3,11 +3,10 @@
 mod tinyasr;
 mod whisper;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::models::{self, TINYASR};
-
-pub use tinyasr::available as tinyasr_available;
+use crate::{config, replacements, vocabulary};
 
 pub trait Engine: Send {
     /// `chunks`: 16 kHz mono in [-1, 1], as they are recorded. An engine may work on them as they come (TinyASR) or wait
@@ -31,4 +30,16 @@ pub fn load(model: &str, gpu: bool) -> Result<Box<dyn Engine>, String> {
     };
     let no_timestamps = models::by_path(&path).is_some_and(|file| file.no_timestamps);
     Ok(Box::new(whisper::Whisper::load(&path, gpu, no_timestamps)?))
+}
+
+/// The text of the sound as the user wants it: with the vocabulary and the replacements in `folder`.
+pub fn recognize(
+    engine: &mut dyn Engine,
+    chunks: &mut dyn Iterator<Item = Vec<f32>>,
+    lang: Option<&str>,
+    folder: &Path,
+) -> Result<String, String> {
+    let vocabulary = vocabulary::terms(&config::read(&folder.join(vocabulary::FILE))?);
+    let text = engine.transcribe(chunks, lang, &vocabulary)?;
+    Ok(replacements::apply(&text, &folder.join(replacements::FILE)))
 }

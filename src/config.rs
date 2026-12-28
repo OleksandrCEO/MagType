@@ -9,9 +9,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::models;
 
-pub const LANGUAGES: [&str; 3] = ["uk", "ru", "en"];
 /// `Config::language` when the model should tell the language itself
 pub const DETECT: &str = "auto";
+pub const DEFAULT_LANGUAGE: &str = "uk";
+/// The values of `Config::language` and their names in the window and the tray
+pub const LANGUAGES: [(&str, &str); 4] =
+    [(DETECT, "Авто"), (DEFAULT_LANGUAGE, "Українська"), ("ru", "Російська"), ("en", "Англійська")];
 const THEMES: [&str; 3] = ["system", "light", "dark"];
 
 /// Of the files of the user, as text editors on Windows begin them
@@ -29,7 +32,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { model: models::TINYASR.into(), language: LANGUAGES[0].into(), gpu: true, theme: THEMES[0].into() }
+        Self { model: models::TINYASR.into(), language: DEFAULT_LANGUAGE.into(), gpu: true, theme: THEMES[0].into() }
     }
 }
 
@@ -47,7 +50,7 @@ impl Config {
         if models::find(&config.model).is_none() {
             config.model = default.model;
         }
-        if config.language != DETECT && !LANGUAGES.contains(&config.language.as_str()) {
+        if !LANGUAGES.iter().any(|(id, _)| *id == config.language) {
             config.language = default.language;
         }
         if !THEMES.contains(&config.theme.as_str()) {
@@ -64,7 +67,7 @@ impl Config {
     /// TinyASR has to be told the language.
     pub fn fit_language(&mut self) {
         if self.model == models::TINYASR && self.language == DETECT {
-            self.language = LANGUAGES[0].into();
+            self.language = DEFAULT_LANGUAGE.into();
         }
     }
 }

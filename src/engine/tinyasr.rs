@@ -1,16 +1,13 @@
 //! TinyASR speech recognition (https://github.com/dkaraush/tinyasr) through its C API. Runs on the CPU.
-//!
-//! MAGTYPE_TINYASR_DIR points to a directory with libtinyasr, en-ru-uk.tzf and silero_vad.onnx.
 
-use std::env;
 use std::ffi::{CStr, CString, c_char, c_int};
-use std::path::PathBuf;
 use std::ptr::null;
 use std::thread::available_parallelism;
 
-use serde_json::Value;
+use serde::Deserialize;
 
 use super::Engine;
+use crate::models::TINYASR_FILES;
 
 const ERR_SIZE: usize = 512;
 /// Upstream measured no gain from more
@@ -48,19 +45,6 @@ unsafe extern "C" {
     fn tinyasr_session_free(session: *mut RawSession);
 }
 
-/// The model and the voice detector
-const FILES: [&str; 2] = ["en-ru-uk.tzf", "silero_vad.onnx"];
-
-fn dir() -> Result<PathBuf, String> {
-    let dir = env::var_os("MAGTYPE_TINYASR_DIR").ok_or("MAGTYPE_TINYASR_DIR is not set, see TinyASR in README.md")?;
-    Ok(PathBuf::from(dir))
-}
-
-/// Whether the files of the model are there.
-pub fn available() -> bool {
-    dir().is_ok_and(|dir| FILES.iter().all(|name| dir.join(name).is_file()))
-}
-
 /// The en-ru-uk model, loaded once.
 pub struct TinyAsr(*mut Models);
 
@@ -69,9 +53,7 @@ unsafe impl Send for TinyAsr {}
 
 impl TinyAsr {
     pub fn load() -> Result<Self, String> {
-        let dir = dir()?;
-        let path = |name: &str| c_string(dir.join(name).to_str().ok_or("MAGTYPE_TINYASR_DIR is not valid UTF-8")?);
-        let (model, vad) = (path(FILES[0])?, path(FILES[1])?);
+        let (model, vad) = (c_string(TINYASR_FILES[0])?, c_string(TINYASR_FILES[1])?);
         // SAFETY: both paths are NUL-terminated and outlive the call; err has err_len bytes.
         let models = checked(|err, err_len| unsafe { tinyasr_load_file(model.as_ptr(), vad.as_ptr(), err, err_len) })?;
         let threads = available_parallelism().map_or(1, |n| n.get()).min(MAX_THREADS);
@@ -157,7 +139,26 @@ fn checked<T>(create: impl FnOnce(*mut c_char, usize) -> *mut T) -> Result<*mut 
     Err(format!("TinyASR: {reason}"))
 }
 
-/// Final words of a push; the other events describe text that may still change.
+/// What a push returns
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum Event {
+    /// Final words
+    Commit { words: Vec<Word> },
+    /// Text that may still change
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+struct Word {
+    text: String,
+    /// Written without a space before it
+    #[serde(default)]
+    join: bool,
+}
+
+/// The final words of a push.
 ///
 /// # Safety
 /// `events` is null or a NUL-terminated string that stays valid during the call.
@@ -170,15 +171,15 @@ unsafe fn committed(events: *const c_char) -> Result<String, String> {
 }
 
 fn committed_text(events: &[u8]) -> Result<String, String> {
-    let bad = || format!("TinyASR: unexpected result {}", String::from_utf8_lossy(events));
-    let parsed: Value = serde_json::from_slice(events).map_err(|_| bad())?;
+    let events: Vec<Event> = serde_json::from_slice(events).map_err(|e| format!("TinyASR: unexpected result: {e}"))?;
     let mut text = String::new();
-    for event in parsed.as_array().ok_or_else(bad)?.iter().filter(|event| event["type"] == "commit") {
-        for word in event["words"].as_array().ok_or_else(bad)? {
-            if word["join"] != true {
-                text.push(' '); // "join": written without a space before it
+    for event in events {
+        let Event::Commit { words } = event else { continue };
+        for word in words {
+            if !word.join {
+                text.push(' ');
             }
-            text += word["text"].as_str().ok_or_else(bad)?;
+            text += &word.text;
         }
     }
     Ok(text)

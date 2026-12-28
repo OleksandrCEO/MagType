@@ -13,11 +13,11 @@ use std::time::Instant;
 use slint::ComponentHandle;
 
 use crate::audio::{self, SAMPLE_RATE, Sound};
-use crate::config::{self, DETECT, LANGUAGES};
+use crate::config::{self, DEFAULT_LANGUAGE, DETECT};
 use crate::engine::{self, Engine};
 use crate::ipc::{self, Daemon};
+use crate::output;
 use crate::window::{self, Settings, SettingsWindow, Tray, TrayState};
-use crate::{output, replacements, vocabulary};
 
 /// A dictation keeps the engine it began with, whatever gets loaded meanwhile
 type SharedEngine = Arc<Mutex<Box<dyn Engine>>>;
@@ -157,21 +157,20 @@ impl App {
 
 /// Runs from the start of a recording until its text is pasted.
 fn dictate(engine: &SharedEngine, mut sound: Sound, language: &str, folder: &Path) -> Result<(), String> {
-    let vocabulary = vocabulary::terms(&config::read(&folder.join("vocabulary.txt"))?);
     let language = Some(language).filter(|language| *language != DETECT);
     // A dictation begun while the last one is still being recognized waits here; its sound waits in the channel
     let mut engine = engine.lock().unwrap_or_else(PoisonError::into_inner);
-    let text = engine.transcribe(&mut sound, language, &vocabulary)?;
+    let text = engine::recognize(&mut **engine, &mut sound, language, folder)?;
     drop(engine);
     if text.is_empty() {
         return Ok(());
     }
-    output::paste(&(replacements::apply(&text, &folder.join("replacements.txt")) + " "))
+    output::paste(&(text + " "))
 }
 
 /// The first run after a driver update compiles shaders for more than 10 s: not when somebody waits for the text.
 fn warm_up(mut engine: Box<dyn Engine>) -> Result<Box<dyn Engine>, String> {
     let noise = (0..SAMPLE_RATE).map(|i| (i * i % 101) as f32 / 1e4).collect();
-    engine.transcribe(&mut std::iter::once(noise), Some(LANGUAGES[0]), &[])?;
+    engine.transcribe(&mut std::iter::once(noise), Some(DEFAULT_LANGUAGE), &[])?;
     Ok(engine)
 }

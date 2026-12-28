@@ -80,6 +80,15 @@
         meta.license = pkgs.lib.licenses.gpl3Plus;
       };
 
+      buildEnv = {
+        MAGTYPE_TINYASR_DIR = "${tinyasr}";
+        # In a Nix build ggml keeps to the oldest x86-64, and without a graphics card Parakeet takes 9 times longer.
+        # With these the processor has to be from 2013 (Haswell) or newer.
+        TRANSCRIBE_CMAKE_ARGS = pkgs.lib.concatMapStringsSep " " (name: "-DGGML_${name}=ON") [
+          "SSE42" "AVX" "AVX2" "FMA" "F16C" "BMI2"
+        ];
+      };
+
     in
     {
       packages.${system} = {
@@ -97,7 +106,7 @@
           dontUseCmakeConfigure = true; # cmake is for transcribe-cpp, cargo calls it
           doCheck = false; # cargo test runs in the devShell
 
-          MAGTYPE_TINYASR_DIR = "${tinyasr}";
+          env = buildEnv;
 
           postInstall = ''
             install -Dm644 icons/magtype.svg $out/share/icons/hicolor/scalable/apps/magtype.svg
@@ -108,8 +117,7 @@
           postFixup = ''
             patchelf --add-rpath "${pkgs.lib.makeLibraryPath windowLibs}" $out/bin/magtype
             wrapProgram $out/bin/magtype \
-              --prefix PATH : "${pkgs.lib.makeBinPath binPath}" \
-              --set MAGTYPE_TINYASR_DIR "${tinyasr}"
+              --prefix PATH : "${pkgs.lib.makeBinPath binPath}"
           '';
 
           # The name is the window's app id: KDE finds the icon of the window by it
@@ -137,7 +145,7 @@
       devShells.${system}.default = pkgs.mkShell {
         packages = (with pkgs; [ cargo rustc clippy rustfmt ]) ++ binPath ++ rustTools ++ rustLibs;
 
-        MAGTYPE_TINYASR_DIR = "${tinyasr}";
+        env = buildEnv;
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath windowLibs; # the package has them in the rpath
       };
 
@@ -147,8 +155,9 @@
           environment.systemPackages = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 
           systemd.tmpfiles.rules = [
-            "d /var/lib/magtype 0775 root users -"
-            "d /var/lib/magtype/models 0775 root users -"
+            "d /var/lib/magtype 0755 root root -"
+            # Sticky: everybody adds models, nobody replaces the files of others
+            "d /var/lib/magtype/models 1775 root users -"
           ];
         };
       };

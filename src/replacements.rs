@@ -11,6 +11,8 @@ use regex::{Captures, RegexBuilder};
 
 use crate::config::{self, is_entry};
 
+pub const FILE: &str = "replacements.txt";
+
 /// Applies the rules in the file. A missing or unreadable file leaves the text as it is.
 pub fn apply(text: &str, path: &Path) -> String {
     match config::read(path) {

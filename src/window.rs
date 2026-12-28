@@ -3,30 +3,20 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread::{self, JoinHandle};
-use std::{env, fs};
 
 use slint::{ComponentHandle, Model as _, SharedString, VecModel};
 
-use crate::config::{self, Config, DETECT};
+use crate::config::{self, Config, DETECT, LANGUAGES};
+use crate::desktop::{self, open_file, open_path};
 use crate::models::{self, MODELS, Model, Progress, TINYASR};
 use crate::replacements::{self, Rule};
 use crate::vocabulary;
 
 slint::include_modules!();
-
-/// The system's command that opens a file or a folder in its usual program
-const OPENER: &str = if cfg!(windows) {
-    "explorer"
-} else if cfg!(target_os = "macos") {
-    "open"
-} else {
-    "xdg-open"
-};
 
 type Download = (Arc<Progress>, JoinHandle<Result<(), String>>);
 
@@ -93,7 +83,9 @@ pub fn open(
     window.set_models_dir(shown(models::download_folder()));
     window.set_words_path(shown(&settings.words_file()));
     window.set_rules_path(shown(&settings.rules_file()));
-    window.set_autostart(autostart_file().is_ok_and(|file| file.exists()));
+    window.set_autostart(desktop::autostarts());
+    let languages = LANGUAGES.map(|(id, name)| Choice { id: id.into(), label: name.into() });
+    window.set_languages(Rc::new(VecModel::from(languages.to_vec())).into());
     window.global::<Theme>().set_mode(settings.config.theme.as_str().into());
     settings.show_config(&window);
     window.set_error(settings.reload().err().unwrap_or(error).into());
@@ -124,7 +116,7 @@ pub fn open(
     on!(on_set_theme, |settings, window, theme: SharedString| settings
         .change(window, |config| config.theme = theme.into()));
     on!(on_set_autostart, |_, window, on: bool| {
-        set_autostart(on)?;
+        desktop::set_autostart(on)?;
         window.set_autostart(on);
         Ok(())
     });
@@ -181,11 +173,11 @@ fn handler<Arg: 'static>(
 
 impl Settings {
     fn words_file(&self) -> PathBuf {
-        self.folder.join("vocabulary.txt")
+        self.folder.join(vocabulary::FILE)
     }
 
     fn rules_file(&self) -> PathBuf {
-        self.folder.join("replacements.txt")
+        self.folder.join(replacements::FILE)
     }
 
     /// Asks for another model. The one in use stays until the new one is in memory.
@@ -247,8 +239,7 @@ impl Settings {
     fn show_tray(&self, window: &SettingsWindow) {
         let Some(tray) = self.tray.as_ref().and_then(slint::Weak::upgrade) else { return };
         tray.set_status(slint::format!("{}: {}", window.get_status_model(), self.status()));
-        let names = [(DETECT, "Авто"), ("uk", "Українська"), ("ru", "Російська"), ("en", "Англійська")];
-        let languages = names.map(|(id, name)| TrayChoice {
+        let languages = LANGUAGES.map(|(id, name)| TrayChoice {
             id: id.into(),
             name: name.into(),
             checked: id == self.config.language,
@@ -429,45 +420,10 @@ fn shown(path: &Path) -> SharedString {
     short.unwrap_or_else(|| path.display().to_string()).into()
 }
 
-fn open_file(path: &Path) -> Result<(), String> {
-    if !path.exists() {
-        config::write(path, "")?;
-    }
-    open_path(path)
-}
-
-fn open_path(path: &Path) -> Result<(), String> {
-    let mut child = Command::new(OPENER)
-        .arg(path)
-        .env_remove("LD_LIBRARY_PATH") // the libraries of the devShell, wrong for the programs of the system
-        .spawn()
-        .map_err(|e| format!("не вдалося запустити {OPENER}: {e}"))?;
-    thread::spawn(move || child.wait()); // or it stays in the process table until this program ends
-    Ok(())
-}
-
-fn autostart_file() -> Result<PathBuf, String> {
-    Ok(config::home()?.join(".config/autostart/magtype.desktop"))
-}
-
-fn set_autostart(on: bool) -> Result<(), String> {
-    let file = autostart_file()?;
-    if !on {
-        return fs::remove_file(&file).map_err(|e| format!("не вдалося видалити {}: {e}", file.display()));
-    }
-    // By name where possible: the full path changes with every Nix update
-    let in_path =
-        env::var_os("PATH").is_some_and(|path| env::split_paths(&path).any(|dir| dir.join("magtype").is_file()));
-    let program = if in_path {
-        "magtype".to_string()
-    } else {
-        format!("\"{}\"", env::current_exe().map_err(|e| e.to_string())?.display())
-    };
-    config::write(&file, &format!("[Desktop Entry]\nType=Application\nName=MagType\nExec={program}\nTerminal=false\n"))
-}
-
 #[cfg(test)]
 mod tests {
+    use std::{env, fs};
+
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::{Platform, WindowAdapter};
 

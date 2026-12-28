@@ -28,14 +28,16 @@ programs.ydotool.enable = true; # presses Ctrl+V on Wayland; add your user to th
 
 Or without installing: `nix run github:OleksandrCEO/MagType`
 
+The package needs a processor with AVX2: Intel since 2013, AMD since 2015.
+
 ### From source
 
 You need Rust 1.95 or newer, cmake, pkg-config, a C++ compiler, glslc (shaderc), the headers of Vulkan, SPIR-V, ALSA
 and fontconfig, and at run time `wl-copy` and `ydotool` (Wayland) or `xclip` and `xdotool` (X11).
 
 First build TinyASR from a clone of [its repository](https://github.com/dkaraush/tinyasr), the revision named in
-[flake.nix](flake.nix), and point `MAGTYPE_TINYASR_DIR` to the result. MagType needs the variable both to build and to
-run:
+[flake.nix](flake.nix), and point `MAGTYPE_TINYASR_DIR` to the result. The build writes this path into the program, so
+the folder has to stay where it is:
 
 ```bash
 rustc --edition 2024 --crate-name tinyasr --crate-type cdylib --cfg 'feature="std"' --cfg 'feature="c-api"' -C opt-level=3 -C codegen-units=1 -C panic=abort -o models/libtinyasr.so src/lib.rs
