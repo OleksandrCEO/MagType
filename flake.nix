@@ -1,74 +1,32 @@
 {
-  description = "MagType - Local AI Dictation";
+  description = "MagType, local dictation";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
   };
 
   outputs = { self, nixpkgs }:
     let
       system = "x86_64-linux";
-      pkgs = import nixpkgs {
-        inherit system;
-        config = {
-          allowUnfree = true;
-          # This global flag tells Nix to build/fetch packages with CUDA support
-          # cudaSupport = true;
-        };
-        overlays = [
-          (final: prev: {
-            ctranslate2 = prev.ctranslate2.override {
-              withCUDA = true;
-              withCuDNN = true;
-            };
-          })
-        ];
-      };
+      pkgs = import nixpkgs { inherit system; };
 
-      # Essential runtime libraries
-      runtimeLibs = with pkgs; [
-        stdenv.cc.cc.lib
-        zlib
-        glib
-        libGL
-        libxkbcommon
-        fontconfig
-        freetype
-        wayland
-        qt6.qtbase
-        qt6.qtsvg
-        qt6.qtwayland
-        portaudio
-        libsndfile
-        # Specific CUDA packages required at runtime
-        cudaPackages.cudatoolkit
-        cudaPackages.cudnn
-        cudaPackages.libcublas
-      ];
-
-      # Python environment
-      pythonEnv = pkgs.python3.withPackages (ps: with ps; [
-        pyqt6
-        numpy
-        sounddevice
-        soundfile
-        faster-whisper
-      ]);
-
+      # What MagType runs: the clipboard and the keys on Wayland and on X11, ffmpeg for `magtype transcribe`
       binPath = with pkgs; [
         wl-clipboard
         ydotool
-        libnotify
+        xclip
+        xdotool
         ffmpeg
       ];
 
-      # What the Rust version is built with. transcribe-cpp builds its C++ with cmake, its Vulkan backend with glslc
+      # transcribe-cpp builds its C++ with cmake, its Vulkan backend with glslc
       rustTools = with pkgs; [ cmake shaderc pkg-config ];
       rustLibs = with pkgs; [
         spirv-headers
         vulkan-headers
         vulkan-loader
         alsa-lib # the microphone
+        aws-lc # TLS for the model downloads: nixpkgs makes aws-lc-sys link the system library
       ] ++ windowLibs;
       windowLibs = with pkgs; [
         fontconfig
@@ -81,7 +39,7 @@
         libxcb
       ];
 
-      # Second speech engine (--model tinyasr): shared library plus the en-ru-uk model.
+      # The default speech engine: shared library plus the en-ru-uk model.
       # Upstream has no Cargo.lock and builds only a static library, but it has no dependencies either,
       # so plain rustc is enough. The sparse checkout skips ~1.3 GB of other languages.
       tinyasr = pkgs.stdenv.mkDerivation {
@@ -135,8 +93,7 @@
           cargoLock.lockFile = ./Cargo.lock;
 
           nativeBuildInputs = rustTools ++ [ pkgs.makeWrapper pkgs.copyDesktopItems ];
-          # nixpkgs from 26.11 on makes aws-lc-sys (TLS for the model downloads) link the system library
-          buildInputs = rustLibs ++ [ pkgs.aws-lc ];
+          buildInputs = rustLibs;
           dontUseCmakeConfigure = true; # cmake is for transcribe-cpp, cargo calls it
           doCheck = false; # cargo test runs in the devShell
 
@@ -151,7 +108,7 @@
           postFixup = ''
             patchelf --add-rpath "${pkgs.lib.makeLibraryPath windowLibs}" $out/bin/magtype
             wrapProgram $out/bin/magtype \
-              --prefix PATH : "${pkgs.lib.makeBinPath (binPath ++ [ pkgs.xclip pkgs.xdotool ])}" \
+              --prefix PATH : "${pkgs.lib.makeBinPath binPath}" \
               --set MAGTYPE_TINYASR_DIR "${tinyasr}"
           '';
 
@@ -175,63 +132,17 @@
             mainProgram = "magtype";
           };
         };
-
-        # The Python version, until the Rust one has proved itself
-        python = pkgs.stdenv.mkDerivation {
-          pname = "magtype-python";
-          version = "1.1.0";
-          src = ./.;
-
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-
-          installPhase = ''
-            mkdir -p $out/bin $out/share/magtype $out/share/icons/magtype
-
-            # Deploy source code and assets
-            cp main.py $out/share/magtype/
-            cp -r core $out/share/magtype/
-            if [ -d "icons" ]; then
-              cp -r icons/* $out/share/icons/magtype/
-            fi
-
-            # Create a wrapper to handle environment variables and library paths
-            makeWrapper ${pythonEnv}/bin/python $out/bin/magtype \
-              --add-flags "$out/share/magtype/main.py" \
-              --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib" \
-              --set QT_QPA_PLATFORM "wayland;xcb" \
-              --set QT_PLUGIN_PATH "${pkgs.lib.makeSearchPath pkgs.qt6.qtbase.qtPluginPrefix [ pkgs.qt6.qtbase pkgs.qt6.qtsvg ]}" \
-              --set NIXOS_OZONE_WL "1" \
-              --set PYTHONUNBUFFERED "1" \
-              --prefix PATH : "${pkgs.lib.makeBinPath binPath}" \
-              --set MAGTYPE_ICONS_PATH "$out/share/icons/magtype" \
-              --set MAGTYPE_TINYASR_DIR "${tinyasr}"
-          '';
-        };
       };
 
       devShells.${system}.default = pkgs.mkShell {
-        buildInputs = [
-          pythonEnv
-        ] ++ binPath ++ (with pkgs; [
-          # The Rust version, docs/RUST_PORT.md
-          cargo
-          rustc
-          clippy
-          rustfmt
-        ]) ++ rustTools ++ rustLibs;
+        packages = (with pkgs; [ cargo rustc clippy rustfmt ]) ++ binPath ++ rustTools ++ rustLibs;
 
         MAGTYPE_TINYASR_DIR = "${tinyasr}";
-        LD_LIBRARY_PATH = "${pkgs.lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib";
-
-        shellHook = ''
-          export QT_QPA_PLATFORM=wayland
-          export MAGTYPE_ICONS_PATH="./icons"
-          echo "🎙️ MagType dev environment loaded"
-        '';
+        LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath windowLibs; # the package has them in the rpath
       };
 
       nixosModules.default = { config, lib, pkgs, ... }: {
-        options.services.magtype.enable = lib.mkEnableOption "MagType AI Dictation";
+        options.services.magtype.enable = lib.mkEnableOption "MagType, local dictation";
         config = lib.mkIf config.services.magtype.enable {
           environment.systemPackages = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 

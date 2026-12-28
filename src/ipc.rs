@@ -1,5 +1,4 @@
-//! One daemon per user, and how `magtype --toggle` reaches it. The Python version uses the same socket and the same
-//! word, so a hotkey works with either.
+//! One daemon per user, and how `magtype --toggle` reaches it.
 
 use std::fs::{self, File, TryLockError};
 use std::io::{Read, Write};
@@ -42,9 +41,6 @@ fn claim_in(folder: PathBuf) -> Result<Daemon, String> {
         Err(TryLockError::Error(e)) => return Err(failed(e)),
     }
     let socket = folder.join("daemon.sock");
-    if UnixStream::connect(&socket).is_ok() {
-        return Err("another MagType, the Python version, is running".into()); // it does not know the lock
-    }
     let _ = fs::remove_file(&socket); // left by a daemon that is gone
     Ok(Daemon { listener: UnixListener::bind(&socket).map_err(failed)?, lock })
 }
@@ -97,15 +93,6 @@ mod tests {
         daemon.listen(move |command| sender.send(command.to_string()).unwrap());
         UnixStream::connect(&socket).unwrap().write_all(TOGGLE.as_bytes()).unwrap();
         assert_eq!(heard.recv_timeout(TIMEOUT).unwrap(), TOGGLE);
-        fs::remove_dir_all(&folder).unwrap();
-    }
-
-    #[test]
-    fn the_python_daemon_counts_too() {
-        let folder = env::temp_dir().join(format!("magtype-python-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let _python = UnixListener::bind(folder.join("daemon.sock")).unwrap();
-        assert!(claim_in(folder.clone()).is_err());
         fs::remove_dir_all(&folder).unwrap();
     }
 }

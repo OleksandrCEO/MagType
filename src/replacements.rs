@@ -98,7 +98,6 @@ fn normalize(variant: &str) -> String {
     variant.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
-/// The same cases as tests/test_replacements.py.
 #[cfg(test)]
 mod tests {
     use super::*;
