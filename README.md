@@ -5,9 +5,10 @@ Local AI-powered voice dictation tool using OpenAI Whisper. Transcribes speech t
 ## Features
 
 - **Offline transcription** — all processing happens locally using faster-whisper
+- **Two engines** — Whisper (default) or the lightweight TinyASR, which runs on the CPU
 - **GPU acceleration** — CUDA support for fast transcription
 - **Multi-language** — auto-detection or manual selection (Ukrainian, Russian, English)
-- **System tray** — visual feedback for recording/transcribing states
+- **System tray** — visual feedback for recording/transcribing states, language and model menus
 - **Custom vocabulary** — improve accuracy with domain-specific terms
 - **Hotkey activation** — toggle recording with a single keypress
 
@@ -147,6 +148,9 @@ python main.py --daemon --model medium
 # Local CTranslate2 model trained without timestamps (e.g. a converted whisper-large-v3-turbo-uk)
 python main.py --daemon --model /var/lib/magtype/models/whisper-large-v3-turbo-uk-ct2 --lang uk --no-timestamps
 
+# TinyASR instead of Whisper: CPU only, needs an explicit language (uk, ru, en)
+python main.py --daemon --model tinyasr --lang uk
+
 # CPU-only mode
 python main.py --daemon --device cpu
 ```
@@ -203,6 +207,31 @@ This improves transcription accuracy for technical terms.
 | large-v3-turbo (default) | ~2GB | Fast | High |
 | large-v3 | ~10GB | Slow | Best |
 
+### Switching Models
+
+The tray menu **Model** switches the model without a restart: the default one, the one given with `--model`, local
+CTranslate2 models (`/var/lib/magtype/models/*/model.bin` or `~/.cache/magtype/models/*/model.bin`) and TinyASR.
+The current model keeps working until the new one has loaded. The choice lasts until exit; `--model` sets it at start.
+
+Local models run as with `--no-timestamps`: without the vocabulary, the only mode that suits every fine-tune. To run
+one with timestamps and the vocabulary, start with it: `--model <path>`.
+
+### TinyASR
+
+`--model tinyasr` switches to [TinyASR](https://github.com/dkaraush/tinyasr), a ~40 MB model for Ukrainian, Russian and
+English. It works while you speak, so the text appears right after you stop, however long the dictation was. It
+uses the custom vocabulary, needs no GPU and tends to drop filler words, sometimes meaningful ones too.
+It does not detect the language: set it with `--lang` or in the tray menu.
+
+The Nix package includes it. Elsewhere, build it from a clone of the TinyASR repository (Rust 1.85+) and point
+`MAGTYPE_TINYASR_DIR` to the result:
+
+```bash
+rustc --edition 2024 --crate-name tinyasr --crate-type cdylib --cfg 'feature="std"' --cfg 'feature="c-api"' -C opt-level=3 -C codegen-units=1 -C panic=abort -o models/libtinyasr.so src/lib.rs
+gunzip -k models/en-ru-uk.tzf.gz models/silero_vad.onnx.gz
+export MAGTYPE_TINYASR_DIR="$PWD/models"
+```
+
 ## Project Structure
 
 ```
@@ -211,13 +240,17 @@ magtype/
 ├── core/
 │   ├── __init__.py
 │   ├── clipboard.py     # Cross-platform clipboard controller
-│   └── icons.py         # Cross-platform icon management
+│   ├── engines.py       # Speech engines and the list of available models
+│   ├── icons.py         # Cross-platform icon management
+│   └── tinyasr.py       # TinyASR engine (C API bindings)
 ├── icons/
 │   ├── idle.svg
 │   ├── listening.svg
 │   └── transcribing.svg
+├── tests/               # python -m unittest discover tests
 ├── docs/
-│   └── INSTALL.md       # Detailed installation guides
+│   ├── INSTALL.md       # Detailed installation guides
+│   └── RUST_PORT.md     # Plan of a cross-platform Rust version (in Ukrainian)
 └── flake.nix            # NixOS flake
 ```
 
@@ -276,7 +309,7 @@ python -c "import sounddevice; print(sounddevice.query_devices())"
 
 ## License
 
-MIT
+MIT. TinyASR, which the Nix package bundles, is licensed under GPL-3.0-or-later.
 
 ## Contributing
 

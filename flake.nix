@@ -62,6 +62,47 @@
         ffmpeg
       ];
 
+      # Second speech engine (--model tinyasr): shared library plus the en-ru-uk model.
+      # Upstream has no Cargo.lock and builds only a static library, but it has no dependencies either,
+      # so plain rustc is enough. The sparse checkout skips ~1.3 GB of other languages.
+      tinyasr = pkgs.stdenv.mkDerivation {
+        pname = "tinyasr";
+        version = "0.1.0-unstable-2026-12-23";
+
+        src = pkgs.fetchFromGitHub {
+          owner = "dkaraush";
+          repo = "tinyasr";
+          rev = "39021c5372df3d311c9968583c60331e03ab097b";
+          sparseCheckout = [
+            "/src"
+            "/LICENSE"
+            "/models/en-ru-uk.tzf.gz"
+            "/models/silero_vad.onnx.gz"
+          ];
+          nonConeMode = true;
+          hash = "sha256-myGV60V0kUJk6wGUKv9z0/j8Q8glU6suxdzxm245OTk=";
+        };
+
+        nativeBuildInputs = [ pkgs.rustc ];
+
+        buildPhase = ''
+          rustc --edition 2024 --crate-name tinyasr --crate-type cdylib \
+            --cfg 'feature="std"' --cfg 'feature="c-api"' \
+            -C opt-level=3 -C codegen-units=1 -C panic=abort \
+            -o libtinyasr.so src/lib.rs
+        '';
+
+        installPhase = ''
+          mkdir -p $out
+          cp libtinyasr.so LICENSE $out/
+          for name in en-ru-uk.tzf silero_vad.onnx; do
+            gzip -dc models/$name.gz > $out/$name
+          done
+        '';
+
+        meta.license = pkgs.lib.licenses.gpl3Plus;
+      };
+
     in
     {
       packages.${system}.default = pkgs.stdenv.mkDerivation {
@@ -86,11 +127,12 @@
             --add-flags "$out/share/magtype/main.py" \
             --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib" \
             --set QT_QPA_PLATFORM "wayland;xcb" \
-            --set QT_PLUGIN_PATH "${pkgs.qt6.qtbase}/${pkgs.qt6.qtbase.qtPluginPrefix}" \
+            --set QT_PLUGIN_PATH "${pkgs.lib.makeSearchPath pkgs.qt6.qtbase.qtPluginPrefix [ pkgs.qt6.qtbase pkgs.qt6.qtsvg ]}" \
             --set NIXOS_OZONE_WL "1" \
             --set PYTHONUNBUFFERED "1" \
             --prefix PATH : "${pkgs.lib.makeBinPath binPath}" \
-            --set MAGTYPE_ICONS_PATH "$out/share/icons/magtype"
+            --set MAGTYPE_ICONS_PATH "$out/share/icons/magtype" \
+            --set MAGTYPE_TINYASR_DIR "${tinyasr}"
         '';
       };
 
@@ -99,6 +141,7 @@
           pythonEnv
         ] ++ binPath;
 
+        MAGTYPE_TINYASR_DIR = "${tinyasr}";
         LD_LIBRARY_PATH = "${pkgs.lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib";
 
         shellHook = ''
