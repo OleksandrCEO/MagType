@@ -1,0 +1,4 @@
+# What to write: what the model writes instead, comma-separated
+Claude Code: клуткод, клуткоду, клодкод, клодкоду, клод код, claude-код, claude-коду
+Gemini: джеміна, джеміні, jemina
+YouTube: ютуб, ютуба, ютубу, ютубі, ютубом

@@ -31,7 +31,7 @@ Linux, Whisper і Parakeet, відеокарти через Vulkan і Metal, с�
 - запис із мікрофона, 16 кГц моно;
 - старт і стоп гарячою клавішею або командою `magtype --toggle`;
 - TinyASR (потоково) і Whisper, зокрема українська модель;
-- словник з `vocabulary.txt`;
+- словник з `vocabulary.txt` і заміни з `replacements.txt`;
 - трей: три стани іконки, меню мови й моделі;
 - вставка тексту в активне вікно.
 
@@ -88,7 +88,7 @@ src/
 ├── hotkey.rs
 ├── tray.rs
 ├── ipc.rs
-└── config.rs      # config.toml і vocabulary.txt
+└── config.rs      # config.toml, vocabulary.txt, replacements.txt
 ```
 
 Інтерфейс рушія той самий, що вже є в `core/engines.py`: рушій отримує потік шматків звуку і повертає текст. TinyASR

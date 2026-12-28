@@ -10,6 +10,7 @@ Local AI-powered voice dictation tool using OpenAI Whisper. Transcribes speech t
 - **Multi-language** — auto-detection or manual selection (Ukrainian, Russian, English)
 - **System tray** — visual feedback for recording/transcribing states, language and model menus
 - **Custom vocabulary** — improve accuracy with domain-specific terms
+- **Replacements** — fix the words a model keeps mishearing
 - **Hotkey activation** — toggle recording with a single keypress
 
 ## Architecture
@@ -194,7 +195,20 @@ PostgreSQL
 OAuth2
 ```
 
-This improves transcription accuracy for technical terms.
+This improves transcription accuracy for technical terms. Models run with `--no-timestamps` ignore it: use replacements.
+
+### Replacements
+
+Create `~/.config/magtype/replacements.txt` with the right spelling first, then what a model writes instead of it:
+
+```
+Claude Code: клуткод, клодкод, клод код
+YouTube: ютуб, ютубі
+```
+
+They fix the finished text, so they work with every model. A variant matches whole words only, in any letter case:
+list the inflected forms too. The file is read on every dictation, no restart needed. Start with the example in
+[replacements.txt](replacements.txt).
 
 ### Available Models
 
@@ -242,6 +256,7 @@ magtype/
 │   ├── clipboard.py     # Cross-platform clipboard controller
 │   ├── engines.py       # Speech engines and the list of available models
 │   ├── icons.py         # Cross-platform icon management
+│   ├── replacements.py  # Fixes for misheard words
 │   └── tinyasr.py       # TinyASR engine (C API bindings)
 ├── icons/
 │   ├── idle.svg

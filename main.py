@@ -11,6 +11,7 @@ from pathlib import Path
 from core.clipboard import ClipboardController
 from core.engines import DEFAULT_MODEL, TINYASR, TINYASR_LANGS, available_models, load_engine
 from core.icons import IconManager
+from core.replacements import apply_replacements
 
 # --- Constants ---
 AUDIO_SAMPLE_RATE = 16000
@@ -198,7 +199,9 @@ class MagTypeDaemon:
         self.config = config
         self.is_recording_state = False
 
-        self.vocab_file = Path.home() / ".config" / "magtype" / "vocabulary.txt"
+        config_dir = Path.home() / ".config" / "magtype"
+        self.replacements_file = config_dir / "replacements.txt"
+        self.vocab_file = config_dir / "vocabulary.txt"
         self.vocabulary = self._load_vocabulary()
 
         self.launch_model = config.model
@@ -256,7 +259,7 @@ class MagTypeDaemon:
         try:
             text = self.engine.transcribe(chunks, self.config.lang, self.vocabulary)
             if text:
-                self.clipboard.paste_text(text + " ")
+                self.clipboard.paste_text(apply_replacements(text, self.replacements_file) + " ")
         except Exception as e:
             print(f"Error: {e}")
             traceback.print_exc()
