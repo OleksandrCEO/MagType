@@ -1,8 +1,12 @@
-//! Links libtinyasr from MAGTYPE_TINYASR_DIR (the Nix devShell sets it; README.md explains how to build one by hand).
+//! Compiles the window (ui/) and links libtinyasr from MAGTYPE_TINYASR_DIR (the Nix devShell sets it; README.md explains how to build one by hand).
 
 use std::env;
 
 fn main() {
+    // Only the scroll bar comes from a Slint style
+    let config = slint_build::CompilerConfiguration::new().with_style("fluent".into());
+    slint_build::compile_with_config("ui/window.slint", config).expect("cannot compile ui/window.slint");
+
     println!("cargo:rerun-if-env-changed=MAGTYPE_TINYASR_DIR");
     let dir = env::var("MAGTYPE_TINYASR_DIR").expect("MAGTYPE_TINYASR_DIR is not set, see TinyASR in README.md");
     println!("cargo:rustc-link-search=native={dir}");

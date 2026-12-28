@@ -1,8 +1,8 @@
-//! Whisper through transcribe.cpp: a GGUF model on the GPU (Vulkan, Metal), or on the CPU when there is none.
+//! Whisper and Parakeet through transcribe.cpp: a GGUF model on the GPU (Vulkan, Metal), or on the CPU when there is none.
 
 use std::path::Path;
 
-use transcribe_cpp::{Error, Model, RunOptions, Session, TimestampKind};
+use transcribe_cpp::{Backend, Error, Model, ModelOptions, RunOptions, Session, TimestampKind};
 
 use super::Engine;
 
@@ -12,10 +12,12 @@ pub struct Whisper {
 }
 
 impl Whisper {
-    pub fn load(path: &Path, no_timestamps: bool) -> Result<Self, String> {
+    /// `no_timestamps`: see models.rs
+    pub fn load(path: &Path, gpu: bool, no_timestamps: bool) -> Result<Self, String> {
         transcribe_cpp::disable_logging(); // failures come back as errors, the rest is ggml's chatter
         let failed = |e: Error| format!("cannot load {}: {e}", path.display());
-        let model = Model::load(path).map_err(failed)?;
+        let backend = if gpu { Backend::Auto } else { Backend::CpuAccel };
+        let model = Model::load_with(path, &ModelOptions { backend, ..Default::default() }).map_err(failed)?;
         let device = model.device().map_err(failed)?;
         eprintln!("[whisper] {} on {} ({})", path.display(), model.backend(), device.description);
         Ok(Self { session: model.session().map_err(failed)?, no_timestamps })

@@ -3,9 +3,13 @@
 mod tinyasr;
 mod whisper;
 
-use std::path::Path;
+use std::path::PathBuf;
 
-pub trait Engine {
+use crate::models::{self, TINYASR};
+
+pub use tinyasr::available as tinyasr_available;
+
+pub trait Engine: Send {
     /// `chunks`: 16 kHz mono in [-1, 1], as they are recorded. An engine may work on them as they come (TinyASR) or wait
     /// for the whole recording (Whisper). `lang`: an ISO code, None to detect it; `vocabulary`: terms to prefer.
     fn transcribe(
@@ -16,14 +20,15 @@ pub trait Engine {
     ) -> Result<String, String>;
 }
 
-/// Model name that selects TinyASR; anything else is a path to a GGUF file.
-pub const TINYASR: &str = "tinyasr";
-
-/// `no_timestamps`: for fine-tunes trained without timestamps and prompts (turbo-uk), which lose text and loop otherwise.
-/// They get no vocabulary either.
-pub fn load(model: &str, no_timestamps: bool) -> Result<Box<dyn Engine>, String> {
+/// `model`: an id from the catalog (models.rs) or a path to any GGUF file. `gpu`: false keeps Whisper on the CPU.
+pub fn load(model: &str, gpu: bool) -> Result<Box<dyn Engine>, String> {
     if model == TINYASR {
         return Ok(Box::new(tinyasr::TinyAsr::load()?));
     }
-    Ok(Box::new(whisper::Whisper::load(Path::new(model), no_timestamps)?))
+    let path = match models::find(model) {
+        Some(known) => known.path().ok_or_else(|| format!("{} is not downloaded", known.name))?,
+        None => PathBuf::from(model),
+    };
+    let no_timestamps = models::by_path(&path).is_some_and(|file| file.no_timestamps);
+    Ok(Box::new(whisper::Whisper::load(&path, gpu, no_timestamps)?))
 }

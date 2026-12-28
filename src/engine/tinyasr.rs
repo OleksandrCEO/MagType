@@ -48,16 +48,30 @@ unsafe extern "C" {
     fn tinyasr_session_free(session: *mut RawSession);
 }
 
+/// The model and the voice detector
+const FILES: [&str; 2] = ["en-ru-uk.tzf", "silero_vad.onnx"];
+
+fn dir() -> Result<PathBuf, String> {
+    let dir = env::var_os("MAGTYPE_TINYASR_DIR").ok_or("MAGTYPE_TINYASR_DIR is not set, see TinyASR in README.md")?;
+    Ok(PathBuf::from(dir))
+}
+
+/// Whether the files of the model are there.
+pub fn available() -> bool {
+    dir().is_ok_and(|dir| FILES.iter().all(|name| dir.join(name).is_file()))
+}
+
 /// The en-ru-uk model, loaded once.
 pub struct TinyAsr(*mut Models);
 
+// SAFETY: the library ties nothing to a thread, and only the owner of this struct uses the models.
+unsafe impl Send for TinyAsr {}
+
 impl TinyAsr {
     pub fn load() -> Result<Self, String> {
-        let dir =
-            env::var_os("MAGTYPE_TINYASR_DIR").ok_or("MAGTYPE_TINYASR_DIR is not set, see TinyASR in README.md")?;
-        let dir = PathBuf::from(dir);
+        let dir = dir()?;
         let path = |name: &str| c_string(dir.join(name).to_str().ok_or("MAGTYPE_TINYASR_DIR is not valid UTF-8")?);
-        let (model, vad) = (path("en-ru-uk.tzf")?, path("silero_vad.onnx")?);
+        let (model, vad) = (path(FILES[0])?, path(FILES[1])?);
         // SAFETY: both paths are NUL-terminated and outlive the call; err has err_len bytes.
         let models = checked(|err, err_len| unsafe { tinyasr_load_file(model.as_ptr(), vad.as_ptr(), err, err_len) })?;
         let threads = available_parallelism().map_or(1, |n| n.get()).min(MAX_THREADS);

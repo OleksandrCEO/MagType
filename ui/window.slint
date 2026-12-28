@@ -1,0 +1,555 @@
+// The settings window. Design: https://claude.ai/artifact/UdLY7NThKjqVyVVuRTUq7D
+
+import { ScrollView, Palette } from "std-widgets.slint";
+import { Button, Choice, Field, Hint, Icon, IconButton, Icons, Label, Pressable, Segments, Switch, Theme, Title } from "widgets.slint";
+
+import "fonts/InterVariable.ttf";
+import "fonts/GeistMono-Regular.ttf";
+
+export { Theme }
+export * from "tray.slint";
+
+export enum Section { general, models, words, replacements }
+// starting: being loaded into memory
+export enum ModelState { active, starting, ready, loading, stopped, available }
+
+export struct ModelRow {
+    id: string,
+    name: string,
+    about: string,
+    size: string,
+    state: ModelState,
+    // How much is downloaded, 0 to 1
+    part: float,
+    progress: string,
+    removable: bool,
+}
+
+export struct RuleRow { to: string, from: string, invalid: bool }
+
+component NavItem inherits Pressable {
+    in property <string> path;
+    in property <bool> on;
+    property <color> tint: on || self.hovered ? Theme.foreground : Theme.muted-foreground;
+    height: 36px;
+    accessible-checkable: true;
+    accessible-checked: on;
+    background: on ? Theme.muted : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon { path: root.path; size: 18px; tint: root.tint; }
+        }
+        Label { text: root.label; font-weight: 500; color: root.tint; accessible-role: none; }
+    }
+}
+
+// The file or folder behind a page, and a button that opens it
+component Source inherits HorizontalLayout {
+    in property <string> path;
+    in property <string> button;
+    callback open();
+    spacing: 12px;
+    Label {
+        horizontal-stretch: 1;
+        text: root.path;
+        font-family: "Geist Mono";
+        font-size: 13px;
+        color: Theme.muted-foreground;
+        overflow: elide;
+    }
+    Button { label: root.button; clicked => { root.open(); } }
+}
+
+component Line inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+// A setting: what it is on the left, the control on the right
+component Setting inherits VerticalLayout {
+    vertical-stretch: 0;
+    in property <string> name;
+    in property <string> hint;
+    Line { }
+    HorizontalLayout {
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 24px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Label { text: root.name; font-weight: 500; }
+            Hint { text: root.hint; }
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
+component ModelCard inherits Rectangle {
+    in property <ModelRow> model;
+    property <bool> active: model.state == ModelState.active;
+    callback use();
+    callback get();
+    callback pause();
+    callback drop();
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: active ? Theme.muted-foreground : Theme.border;
+    background: active ? Theme.raised : Theme.background;
+    VerticalLayout {
+        padding: 13px;
+        padding-left: 15px;
+        padding-right: 15px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Label { text: root.model.name; font-weight: 500; }
+                    Label { text: root.model.size; font-size: 13px; color: Theme.muted-foreground; }
+                    if root.active: Rectangle {
+                        border-radius: 6px;
+                        background: Theme.primary;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            Label { text: "Працює"; font-size: 12px; font-weight: 500; color: Theme.primary-foreground; }
+                        }
+                    }
+                }
+                Hint { text: root.model.about; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 6px;
+                    if root.model.state == ModelState.starting: Hint { text: "Вмикається…"; wrap: no-wrap; }
+                    if root.model.state == ModelState.ready: Button { label: "Використати"; clicked => { root.use(); } }
+                    if root.model.state == ModelState.available: Button { label: "Завантажити"; clicked => { root.get(); } }
+                    if root.model.state == ModelState.stopped: Button { label: "Продовжити"; clicked => { root.get(); } }
+                    if root.model.state == ModelState.loading: Button { label: "Пауза"; clicked => { root.pause(); } }
+                    if root.model.removable: IconButton {
+                        label: root.model.state == ModelState.ready ? "Видалити модель" : "Скасувати завантаження";
+                        path: Icons.trash;
+                        clicked => { root.drop(); }
+                    }
+                }
+            }
+        }
+        if root.model.state == ModelState.loading || root.model.state == ModelState.stopped: HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                track := Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.track;
+                    accessible-role: progress-indicator;
+                    accessible-label: root.model.name;
+                    accessible-value: round(root.model.part * 100);
+                    accessible-value-minimum: 0;
+                    accessible-value-maximum: 100;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * root.model.part;
+                        border-radius: 3px;
+                        background: root.model.state == ModelState.loading ? Theme.primary : Theme.muted-foreground;
+                    }
+                }
+            }
+            Hint { text: root.model.progress; wrap: no-wrap; }
+        }
+    }
+}
+
+component Header inherits VerticalLayout {
+    vertical-stretch: 0;
+    in property <string> title;
+    in property <string> about;
+    spacing: 4px;
+    Title { text: root.title; }
+    Label { text: root.about; color: Theme.muted-foreground; wrap: word-wrap; }
+}
+
+export component SettingsWindow inherits Window {
+    in-out property <Section> section: Section.models;
+    in property <string> status;
+    in property <string> status-model;
+    // What went wrong last; empty when nothing did
+    in-out property <string> error;
+
+    in property <[ModelRow]> disk-models;
+    in property <[ModelRow]> remote-models;
+    in property <string> models-dir;
+    callback use-model(string);
+    callback get-model(string);
+    callback pause-model(string);
+    callback drop-model(string);
+    callback open-models-dir();
+    in property <bool> downloading;
+    callback check-downloads();
+    Timer {
+        interval: 200ms;
+        running: root.downloading;
+        triggered => { root.check-downloads(); }
+    }
+
+    in property <string> language;
+    // Whether the model in use can tell the language by itself
+    in property <bool> detects-language;
+    in property <bool> gpu;
+    in property <bool> autostart;
+    callback set-language(string);
+    callback set-gpu(bool);
+    callback set-autostart(bool);
+    callback set-theme(string);
+
+    in property <[string]> words;
+    in property <bool> words-ignored;
+    in property <string> words-path;
+    callback add-words(string) -> bool;
+    callback drop-word(string);
+    callback open-words();
+
+    in property <[RuleRow]> rules;
+    in property <string> rules-path;
+    callback add-rule();
+    callback rule-edited(int);
+    callback drop-rule(int);
+    callback open-rules();
+
+    // The files may have been edited elsewhere: read them again
+    callback reload();
+    changed section => { root.reload(); }
+
+    title: "MagType";
+    icon: @image-url("../icons/magtype.svg");
+    preferred-width: 940px;
+    preferred-height: 780px;
+    min-width: 760px;
+    min-height: 480px;
+    background: Theme.background;
+    default-font-family: "Inter Variable";
+    default-font-size: 14px;
+
+    FocusScope {
+        focus-gained(reason) => { if (reason == FocusReason.window-activation) { root.reload(); } }
+    }
+
+    HorizontalLayout {
+        nav := Rectangle {
+            width: 200px;
+            background: Theme.sidebar;
+            VerticalLayout {
+                padding: 16px;
+                padding-left: 12px;
+                padding-right: 13px;
+                spacing: 4px;
+                HorizontalLayout {
+                    height: 52px;
+                    padding: 4px;
+                    padding-left: 5px;
+                    padding-bottom: 20px;
+                    spacing: 7px;
+                    Image {
+                        width: 28px;
+                        source: Theme.dark ? @image-url("logo-dark.svg") : @image-url("logo-light.svg");
+                        accessible-role: none;
+                    }
+                    Label { text: "MagType"; font-size: 16px; font-weight: 600; }
+                }
+                for item in [
+                    { section: Section.general, label: "Загальні", path: Icons.general },
+                    { section: Section.models, label: "Моделі", path: Icons.models },
+                    { section: Section.words, label: "Словник", path: Icons.words },
+                    { section: Section.replacements, label: "Заміни", path: Icons.replacements },
+                ]: NavItem {
+                    label: item.label;
+                    path: item.path;
+                    on: item.section == root.section;
+                    clicked => { root.section = item.section; }
+                }
+                Rectangle { vertical-stretch: 1; }
+                VerticalLayout {
+                    padding: 10px;
+                    padding-bottom: 4px;
+                    spacing: 2px;
+                    Hint { text: root.status; font-weight: 500; color: Theme.foreground; }
+                    Hint { text: root.status-model; }
+                }
+            }
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Theme.border;
+            }
+        }
+
+        scroll := ScrollView {
+            horizontal-stretch: 1;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, page.preferred-height);
+            page := VerticalLayout {
+                padding: 28px;
+                padding-left: 32px;
+                padding-right: 32px;
+                spacing: 20px;
+
+                if root.section == Section.models: Header {
+                    title: "Моделі";
+                    about: "Поки нова модель вантажиться, диктувати можна поточною.";
+                }
+                if root.section == Section.models: VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: 20px;
+                    for group in [
+                        { title: "На диску", models: root.disk-models },
+                        { title: "Можна завантажити", models: root.remote-models },
+                    ]: VerticalLayout {
+                        // An empty group leaves no gap
+                        property <bool> shown: group.models.length > 0;
+                        spacing: 8px;
+                        if shown: Hint { text: group.title; font-weight: 500; }
+                        for model in group.models: ModelCard {
+                            model: model;
+                            use => { root.use-model(model.id); }
+                            get => { root.get-model(model.id); }
+                            pause => { root.pause-model(model.id); }
+                            drop => { root.drop-model(model.id); }
+                        }
+                    }
+                }
+
+                if root.section == Section.general: Title { text: "Загальні"; }
+                if root.section == Section.general: VerticalLayout {
+                    vertical-stretch: 0;
+                    Setting {
+                        name: "Мова диктування";
+                        hint: root.detects-language ? "Whisper може визначити мову сама." : "TinyASR мову сама не визначає.";
+                        Segments {
+                            choices: [
+                                { id: "auto", label: "Авто" },
+                                { id: "uk", label: "Українська" },
+                                { id: "ru", label: "Російська" },
+                                { id: "en", label: "Англійська" },
+                            ];
+                            value: root.language;
+                            disabled: root.detects-language ? "" : "auto";
+                            picked(language) => { root.set-language(language); }
+                        }
+                    }
+                    Setting {
+                        name: "Гаряча клавіша";
+                        hint: "На Wayland клавішу для цієї команди призначають у налаштуваннях середовища.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Rectangle {
+                                border-radius: 8px;
+                                background: Theme.muted;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    Label { text: command.text; font-family: "Geist Mono"; font-size: 13px; }
+                                }
+                                // Only a text input can copy
+                                command := TextInput { text: "magtype --toggle"; visible: false; read-only: true; }
+                            }
+                            Button {
+                                property <bool> copied;
+                                label: copied ? "Скопійовано" : "Копіювати";
+                                clicked => {
+                                    command.select-all();
+                                    command.copy();
+                                    copied = true;
+                                }
+                            }
+                        }
+                    }
+                    Setting {
+                        name: "Відеокарта";
+                        hint: "Для Whisper і Parakeet. TinyASR завжди працює на процесорі.";
+                        Switch { label: "Відеокарта"; on: root.gpu; clicked => { root.set-gpu(!root.gpu); } }
+                    }
+                    Setting {
+                        name: "Запускати разом із системою";
+                        hint: "Іконка з’явиться в треї після входу.";
+                        Switch {
+                            label: "Запускати разом із системою";
+                            on: root.autostart;
+                            clicked => { root.set-autostart(!root.autostart); }
+                        }
+                    }
+                    Setting {
+                        name: "Тема";
+                        hint: "Іконка в треї бере колір від теми системи.";
+                        Segments {
+                            choices: [
+                                { id: "system", label: "Системна" },
+                                { id: "light", label: "Світла" },
+                                { id: "dark", label: "Темна" },
+                            ];
+                            value: Theme.mode;
+                            picked(mode) => { Theme.mode = mode; root.set-theme(mode); }
+                        }
+                    }
+                    Line { }
+                }
+
+                if root.section == Section.words: Header {
+                    title: "Словник";
+                    about: "Імена, назви й терміни, які модель має впізнавати.";
+                }
+                if root.section == Section.words && root.words-ignored: Rectangle {
+                    vertical-stretch: 0;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding: 13px;
+                        padding-left: 15px;
+                        padding-right: 15px;
+                        Label {
+                            text: "Whisper Turbo UA словника не враховує. Для неї працюють заміни.";
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if root.section == Section.words: HorizontalLayout {
+                    vertical-stretch: 0;
+                    function add() { if (root.add-words(draft.text)) { draft.text = ""; } }
+                    spacing: 8px;
+                    draft := Field {
+                        horizontal-stretch: 1;
+                        label: "Нове слово";
+                        placeholder: "Нове слово або фраза";
+                        accepted => { add(); }
+                    }
+                    Button {
+                        label: "Додати";
+                        primary: true;
+                        side-padding: 16px;
+                        height: 40px;
+                        clicked => { add(); }
+                    }
+                }
+                if root.section == Section.words: FlexboxLayout {
+                    vertical-stretch: 0;
+                    spacing: 8px;
+                    alignment: start;
+                    for word in root.words: Rectangle {
+                        height: 32px;
+                        border-radius: 8px;
+                        background: Theme.muted;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            Label { text: word; }
+                            IconButton {
+                                label: "Видалити " + word;
+                                path: Icons.cross;
+                                size: 32px;
+                                icon-size: 14px;
+                                clicked => { root.drop-word(word); }
+                            }
+                        }
+                    }
+                }
+
+                if root.section == Section.replacements: HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 12px;
+                    Header {
+                        horizontal-stretch: 1;
+                        title: "Заміни";
+                        about: "Виправляють готовий текст, тому діють з будь-якою моделлю. Регістр не важливий.";
+                    }
+                    VerticalLayout {
+                        alignment: end;
+                        Button {
+                            label: "Додати заміну";
+                            primary: true;
+                            side-padding: 14px;
+                            height: 36px;
+                            clicked => { root.add-rule(); }
+                        }
+                    }
+                }
+                if root.section == Section.replacements: VerticalLayout {
+                    vertical-stretch: 0;
+                    property <length> to-width: (root.width - nav.width - 64px) * 32%;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Hint { width: to-width - 8px; text: "Писати"; font-weight: 500; color: Theme.foreground; }
+                        Hint { text: "Замість цього, через кому"; font-weight: 500; color: Theme.foreground; }
+                    }
+                    for rule[i] in root.rules: HorizontalLayout {
+                        vertical-stretch: 0;
+                        spacing: 8px;
+                        to := Field {
+                            width: to-width - 8px;
+                            label: "Писати";
+                            font-weight: 500;
+                            text <=> rule.to;
+                            invalid: rule.invalid;
+                            edited => { root.rule-edited(i); }
+                            // A new rule: type at once
+                            init => { if (rule.to == "" && rule.from == "") { self.focus-input(); } }
+                        }
+                        Field {
+                            horizontal-stretch: 1;
+                            label: "Замість цього";
+                            text <=> rule.from;
+                            invalid: rule.invalid;
+                            edited => { root.rule-edited(i); }
+                        }
+                        HorizontalLayout {
+                            padding-right: 14px;
+                            IconButton {
+                                label: "Видалити заміну";
+                                path: Icons.cross;
+                                size: 40px;
+                                clicked => { root.drop-rule(i); }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                if root.error != "": Hint { text: root.error; color: Theme.error; }
+                if root.section == Section.models: Source {
+                    vertical-stretch: 0;
+                    path: root.models-dir;
+                    button: "Відкрити теку";
+                    open => { root.open-models-dir(); }
+                }
+                if root.section == Section.words: Source {
+                    vertical-stretch: 0;
+                    path: root.words-path;
+                    button: "Відкрити файл";
+                    open => { root.open-words(); }
+                }
+                if root.section == Section.replacements: Source {
+                    vertical-stretch: 0;
+                    path: root.rules-path;
+                    button: "Відкрити файл";
+                    open => { root.open-rules(); }
+                }
+            }
+        }
+    }
+}

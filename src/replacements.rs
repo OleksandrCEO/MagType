@@ -5,42 +5,68 @@
 //! Variants match whole words in any letter case. Empty lines and lines starting with # are skipped.
 
 use std::collections::HashMap;
-use std::io::ErrorKind;
 use std::path::Path;
 
 use regex::{Captures, RegexBuilder};
 
+use crate::config::{self, is_entry};
+
 /// Applies the rules in the file. A missing or unreadable file leaves the text as it is.
 pub fn apply(text: &str, path: &Path) -> String {
-    let source = match std::fs::read_to_string(path) {
-        Ok(source) => source,
+    match config::read(path) {
+        Ok(source) => replace(text, &parse(&source)),
         Err(e) => {
-            if e.kind() != ErrorKind::NotFound {
-                eprintln!("[!] Could not read {}: {e}", path.display());
-            }
-            return text.to_string();
+            eprintln!("[!] {e}");
+            text.to_string()
         }
-    };
-    replace(text, &parse(source.trim_start_matches('\u{feff}'))) // Windows editors put a BOM first
+    }
+}
+
+/// A line of the file, right or wrong, as the window shows it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rule {
+    pub to: String,
+    pub from: String,
+}
+
+impl Rule {
+    pub fn parse(line: &str) -> Self {
+        let (to, from) = line.split_once(':').unwrap_or((line, ""));
+        Self { to: to.trim().into(), from: from.trim().into() }
+    }
+
+    /// The line for the file; None if the file cannot say it.
+    pub fn line(&self) -> Option<String> {
+        let line = format!("{}: {}", self.to.trim(), self.from.trim()).replace(['\r', '\n'], " ");
+        let line = line.trim_end();
+        (is_entry(line) && Self::parse(line).to == self.to.trim()).then(|| line.to_string())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.to.trim().is_empty() && self.from.trim().is_empty()
+    }
+}
+
+/// The lines of the file that hold rules.
+pub fn lines(source: &str) -> Vec<String> {
+    source.lines().filter(|line| is_entry(line)).map(String::from).collect()
 }
 
 /// Maps every variant (lower case, single spaces) to its replacement.
 fn parse(source: &str) -> HashMap<String, String> {
     let mut replacements = HashMap::new();
     for (number, line) in source.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+        if !is_entry(line) {
             continue;
         }
-        let (replacement, variants) = line.split_once(':').unwrap_or((line, ""));
-        let replacement = replacement.trim();
-        let keys: Vec<String> = variants.split(',').map(normalize).filter(|key| !key.is_empty()).collect();
-        if keys.is_empty() || replacement.is_empty() {
+        let Rule { to, from } = Rule::parse(line);
+        let keys: Vec<String> = from.split(',').map(normalize).filter(|key| !key.is_empty()).collect();
+        if keys.is_empty() || to.is_empty() {
             let number = number + 1;
             eprintln!("[!] replacements.txt, line {number} skipped, expected 'text: variant, variant': {line}");
             continue;
         }
-        replacements.extend(keys.into_iter().map(|key| (key, replacement.to_string())));
+        replacements.extend(keys.into_iter().map(|key| (key, to.clone())));
     }
     replacements
 }
@@ -100,6 +126,18 @@ mod tests {
     #[test]
     fn bad_lines_are_skipped() {
         check("no colon\n: empty\nx:\ncat: кіт", "x кіт", "x cat");
+    }
+
+    #[test]
+    fn rules_become_lines_and_back() {
+        let rule = |to: &str, from: &str| Rule { to: to.into(), from: from.into() };
+        assert_eq!(lines("# c\n\n b : a, c\r\nx"), [" b : a, c", "x"]);
+        assert_eq!(Rule::parse(" b : a, c:d "), rule("b", "a, c:d"));
+        assert_eq!(rule(" b", "a,\nc ").line().unwrap(), "b: a, c");
+        assert_eq!(rule("b", "").line().unwrap(), "b:");
+        assert_eq!(rule("", "a").line().unwrap(), ": a");
+        assert_eq!(rule("a:b", "c").line(), None);
+        assert_eq!(rule("#b", "c").line(), None);
     }
 
     #[test]

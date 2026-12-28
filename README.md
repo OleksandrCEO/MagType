@@ -2,6 +2,12 @@
 
 Local AI-powered voice dictation tool using OpenAI Whisper. Transcribes speech to text and automatically pastes it at your cursor position.
 
+> **MagType is now written in Rust** ([plan and decisions](docs/RUST_PORT.md), in Ukrainian), and the Nix package below
+> is the new version. It needs no Python and no CUDA: Whisper runs on any graphics card through
+> Vulkan. `magtype` puts the icon in the tray, `magtype settings` opens the settings window, `magtype --toggle` starts
+> and stops a dictation. The model and the language are chosen in the window, not with arguments. The Python version
+> is in the branch `python`, and for now also here as the package `python`; everything else in this file describes it.
+
 ## Features
 
 - **Offline transcription** — all processing happens locally using faster-whisper
@@ -61,7 +67,7 @@ inputs.magtype.url = "github:OleksandrCEO/MagType";
 services.magtype.enable = true;
 
 # Or run directly
-nix run github:OleksandrCEO/MagType -- --daemon
+nix run github:OleksandrCEO/MagType
 ```
 
 ### CachyOS / Arch Linux

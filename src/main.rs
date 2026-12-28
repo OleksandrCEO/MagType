@@ -1,19 +1,27 @@
-//! MagType: local dictation. So far only `magtype transcribe`, stage 1 of docs/RUST_PORT.md.
+//! MagType: local dictation. Speak, and the text appears in the active window.
 
+mod app;
+mod audio;
+mod config;
 mod engine;
+mod ipc;
+mod models;
+mod output;
 mod replacements;
+mod vocabulary;
+mod window;
 
 use std::env;
 use std::ffi::OsString;
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
-const USAGE: &str = "usage: magtype transcribe FILE [--model tinyasr|MODEL.gguf] [--lang CODE] [--no-timestamps]
-TinyASR is the default model and needs --lang uk, ru or en; Whisper detects the language without it.
---no-timestamps: for Whisper models trained without timestamps and prompts; skips the vocabulary";
-const SAMPLE_RATE: &str = "16000";
+const USAGE: &str = "usage: magtype             start: the icon in the tray
+       magtype --toggle    start or stop a dictation; give this command a hotkey
+       magtype settings    open the settings window
+       magtype transcribe FILE [--model tinyasr|turbo-uk|turbo|large|parakeet|FILE.gguf] [--lang CODE]
+TinyASR is the default model and needs --lang uk, ru or en; the others detect the language without it";
 /// Samples per piece, about what a microphone delivers at once
 const CHUNK: usize = 512;
 
@@ -21,14 +29,15 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
-        ["transcribe", file, ref options @ ..] => transcribe(Path::new(file), options),
+        [] => ipc::claim().and_then(|daemon| app::run(daemon, false)).map(quit),
+        ["--toggle"] => ipc::send(ipc::TOGGLE),
+        ["settings"] if ipc::send(ipc::SETTINGS).is_ok() => Ok(()),
+        ["settings"] => ipc::claim().and_then(|daemon| app::run(daemon, true)).map(quit),
+        ["transcribe", file, ref options @ ..] => transcribe(Path::new(file), options).map(|text| println!("{text}")),
         _ => Err(USAGE.to_string()),
     };
     match result {
-        Ok(text) => {
-            println!("{text}");
-            ExitCode::SUCCESS
-        }
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");
             ExitCode::FAILURE
@@ -36,40 +45,35 @@ fn main() -> ExitCode {
     }
 }
 
+/// Ends the program at once. The Vulkan backend sometimes crashes while the process cleans up after itself, and every
+/// file is written by now.
+fn quit((): ()) {
+    unsafe extern "C" {
+        fn _exit(code: i32) -> !;
+    }
+    // SAFETY: the C function takes any code and does not return.
+    unsafe { _exit(0) }
+}
+
 /// The text a dictation of this sound would paste.
 fn transcribe(file: &Path, options: &[&str]) -> Result<String, String> {
-    let (mut model, mut lang, mut no_timestamps) = (engine::TINYASR, None, false);
+    let (mut model, mut lang) = (models::TINYASR, None);
     let mut options = options.iter();
     while let Some(option) = options.next() {
         match *option {
             "--model" => model = options.next().ok_or(USAGE)?,
             "--lang" => lang = Some(*options.next().ok_or(USAGE)?),
-            "--no-timestamps" => no_timestamps = true,
             _ => return Err(USAGE.to_string()),
         }
     }
-    let config = config_dir()?;
-    let vocabulary = load_vocabulary(&config.join("vocabulary.txt"))?;
+    let config = config::dir()?;
+    let vocabulary = vocabulary::terms(&config::read(&config.join("vocabulary.txt"))?);
     let sound = read_sound(file)?;
-    let mut engine = engine::load(model, no_timestamps)?;
+    let mut engine = engine::load(model, true)?;
     let start = Instant::now();
     let text = engine.transcribe(&mut sound.chunks(CHUNK).map(<[f32]>::to_vec), lang, &vocabulary)?;
     eprintln!("[time] {:.1} s", start.elapsed().as_secs_f32());
     Ok(replacements::apply(&text, &config.join("replacements.txt")))
-}
-
-fn config_dir() -> Result<PathBuf, String> {
-    let home = env::home_dir().filter(|home| home.is_absolute()).ok_or("no home directory")?;
-    Ok(home.join(".config/magtype"))
-}
-
-/// The terms, separated by commas or lines. No file: no terms.
-fn load_vocabulary(path: &Path) -> Result<Vec<String>, String> {
-    match std::fs::read_to_string(path) {
-        Ok(terms) => Ok(terms.split([',', '\n']).map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect()),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
-    }
 }
 
 /// Any file ffmpeg can decode, as 16 kHz mono samples in [-1, 1].
@@ -79,7 +83,7 @@ fn read_sound(file: &Path) -> Result<Vec<f32>, String> {
     let output = Command::new("ffmpeg")
         .args(["-nostdin", "-v", "error", "-i"])
         .arg(input)
-        .args(["-vn", "-ac", "1", "-ar", SAMPLE_RATE, "-f", "f32le", "-"])
+        .args(["-vn", "-ac", "1", "-ar", &audio::SAMPLE_RATE.to_string(), "-f", "f32le", "-"])
         .stderr(Stdio::inherit())
         .output()
         .map_err(|e| format!("cannot run ffmpeg: {e}"))?;

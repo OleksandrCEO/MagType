@@ -1,0 +1,280 @@
+// The look of shadcn/ui: colours for both themes and the few widgets the window needs.
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    // "system", "light" or "dark"
+    in-out property <string> mode: "system";
+    out property <bool> dark: mode == "dark" || (mode != "light" && Palette.color-scheme == ColorScheme.dark);
+
+    out property <color> background: dark ? #141414 : #ffffff;
+    out property <color> sidebar: dark ? #191919 : #fafafa;
+    out property <color> foreground: dark ? #fafafa : #0a0a0a;
+    out property <color> muted: dark ? #2c2c2c : #f4f4f4;
+    out property <color> muted-foreground: dark ? #a6a6a6 : #666666;
+    out property <color> border: dark ? #303030 : #e5e5e5;
+    out property <color> input: dark ? #3a3a3a : #d9d9d9;
+    out property <color> track: dark ? #333333 : #e8e8e8;
+    out property <color> primary: dark ? #ebebeb : #171717;
+    out property <color> primary-foreground: dark ? #171717 : #fafafa;
+    out property <color> raised: dark ? #1e1e1e : #fafafa;
+    out property <color> segment: dark ? #454545 : #ffffff;
+    out property <color> off: dark ? #4a4a4a : #c4c4c4;
+    out property <color> error: dark ? #f87171 : #b91c1c;
+}
+
+export global Icons {
+    out property <string> general: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0";
+    out property <string> models: "M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3";
+    out property <string> words: "M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z";
+    out property <string> replacements: "M16 3l4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16";
+    out property <string> trash: "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2";
+    out property <string> cross: "M6 6l12 12M18 6L6 18";
+}
+
+// A lucide icon: 24 units wide, a stroke of 1.5
+export component Icon inherits Rectangle {
+    in property <string> path;
+    in property <color> tint: Theme.muted-foreground;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.path;
+        stroke: root.tint;
+        stroke-width: 1.5 * root.size / 24;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
+
+// Text with the line height of the design; Inter's own is 1.21 of the size
+export component Label inherits Text {
+    in property <length> line: 20px;
+    font-size: 14px;
+    color: Theme.foreground;
+    line-height-factor: self.line / self.font-size / 1.21;
+    vertical-alignment: center;
+}
+
+export component Hint inherits Label {
+    font-size: 13px;
+    line: 18px;
+    color: Theme.muted-foreground;
+    wrap: word-wrap;
+}
+
+export component Title inherits Label {
+    font-size: 20px;
+    line: 28px;
+    font-weight: 600;
+    accessible-role: text;
+}
+
+// What every button shares: the pointer, the keyboard, the focus ring, the screen reader
+export component Pressable inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    border-radius: 8px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    @children
+
+    if keys.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: parent.border-radius + 3px;
+        border-width: 2px;
+        border-color: Theme.muted-foreground;
+    }
+}
+
+export component Button inherits Pressable {
+    in property <bool> primary;
+    in property <length> side-padding: 12px;
+    height: 34px;
+    background: primary ? Theme.primary.with-alpha(self.hovered ? 0.9 : 1)
+        : self.hovered ? Theme.muted : Theme.background;
+    border-width: primary ? 0px : 1px;
+    border-color: Theme.input;
+    HorizontalLayout {
+        padding-left: root.side-padding;
+        padding-right: root.side-padding;
+        Label {
+            text: root.label;
+            font-weight: 500;
+            color: root.primary ? Theme.primary-foreground : Theme.foreground;
+            accessible-role: none;
+        }
+    }
+}
+
+export component IconButton inherits Pressable {
+    in property <string> path;
+    in property <length> size: 34px;
+    in property <length> icon-size: 16px;
+    width: size;
+    height: size;
+    background: self.hovered ? Theme.muted : transparent;
+    Icon {
+        path: root.path;
+        size: root.icon-size;
+        tint: root.hovered ? Theme.foreground : Theme.muted-foreground;
+    }
+}
+
+export component Switch inherits Pressable {
+    in property <bool> on;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    width: 40px;
+    height: 24px;
+    border-radius: 12px;
+    background: on ? Theme.primary : Theme.off;
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Theme.background;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+}
+
+export struct Choice { id: string, label: string }
+
+export component Segments inherits Rectangle {
+    in property <[Choice]> choices;
+    in property <string> value;
+    // The id of a choice that cannot be picked now
+    in property <string> disabled;
+    callback picked(string);
+    border-radius: 10px;
+    background: Theme.muted;
+    height: 36px;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for choice in root.choices: segment := Pressable {
+            property <bool> on: choice.id == root.value;
+            label: choice.label;
+            enabled: choice.id != root.disabled;
+            accessible-checkable: true;
+            accessible-checked: on;
+            clicked => { root.picked(choice.id); }
+            height: 30px;
+            border-radius: 7px;
+            background: on ? Theme.segment : transparent;
+            opacity: self.enabled ? 1 : 0.45;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Label {
+                    text: choice.label;
+                    font-weight: 500;
+                    color: on || segment.hovered ? Theme.foreground : Theme.muted-foreground;
+                    accessible-role: none;
+                }
+            }
+        }
+    }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <int> font-weight: 400;
+    in property <bool> invalid;
+    callback edited();
+    callback accepted();
+    public function focus-input() { input.focus(); }
+
+    height: 40px;
+    min-width: 80px;
+    border-radius: 8px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: invalid ? Theme.error : input.has-focus ? Theme.muted-foreground : Theme.input;
+    background: Theme.background;
+
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    view := Rectangle {
+        x: 12px;
+        width: parent.width - 24px;
+        clip: true;
+
+        if root.text == "" && input.preedit-text == "": Label {
+            x: 0;
+            text: root.placeholder;
+            font-size: 16px;
+            line: 24px;
+            color: Theme.muted-foreground;
+            accessible-role: none;
+        }
+
+        input := TextInput {
+            property <length> offset;
+            x: min(0px, max(parent.width - self.width, self.offset));
+            width: max(parent.width, self.preferred-width + self.text-cursor-width);
+            height: 100%;
+            single-line: true;
+            vertical-alignment: center;
+            font-size: 16px;
+            font-weight: root.font-weight;
+            color: Theme.foreground;
+            selection-background-color: Theme.primary;
+            selection-foreground-color: Theme.primary-foreground;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-placeholder-text: root.placeholder;
+            // Keeps the cursor in sight when the text is wider than the field
+            cursor-position-changed(cursor) => {
+                if (cursor.x + self.x < 0px) {
+                    self.offset = -cursor.x;
+                } else if (cursor.x + self.x > parent.width - self.text-cursor-width) {
+                    self.offset = parent.width - cursor.x - self.text-cursor-width;
+                }
+            }
+            edited => { root.edited(); }
+            accepted => { root.accepted(); }
+        }
+    }
+}

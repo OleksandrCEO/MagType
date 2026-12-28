@@ -1,0 +1,54 @@
+// The icon in the system tray and its menu.
+
+import { Palette } from "std-widgets.slint";
+
+export enum TrayState { idle, listening, transcribing }
+
+export struct TrayChoice { id: string, name: string, checked: bool, enabled: bool }
+
+export component Tray inherits SystemTrayIcon {
+    in property <TrayState> state: TrayState.transcribing;
+    in property <string> status;
+    in property <string> error;
+    // Rust puts the marks back after a click: the menu flips the one that was clicked
+    in property <[TrayChoice]> languages;
+    in property <[TrayChoice]> models;
+    callback set-language(string);
+    callback use-model(string);
+    callback settings();
+    callback quit();
+
+    title: "MagType";
+    tooltip: "MagType. " + (error == "" ? status : error);
+    icon: state == TrayState.listening ? @image-url("../icons/listening.svg")
+        : state == TrayState.transcribing ? @image-url("../icons/transcribing.svg")
+        : Palette.color-scheme == ColorScheme.dark ? @image-url("../icons/idle-dark.svg")
+        : @image-url("../icons/idle.svg");
+    clicked => { root.settings(); }
+
+    Menu {
+        Menu {
+            title: "Мова";
+            for language in root.languages: MenuItem {
+                title: language.name;
+                enabled: language.enabled;
+                checkable: true;
+                checked <=> language.checked;
+                activated => { root.set-language(language.id); }
+            }
+        }
+        Menu {
+            title: "Модель";
+            for model in root.models: MenuItem {
+                title: model.name;
+                enabled: model.enabled;
+                checkable: true;
+                checked <=> model.checked;
+                activated => { root.use-model(model.id); }
+            }
+        }
+        MenuItem { title: "Налаштування"; activated => { root.settings(); } }
+        MenuSeparator { }
+        MenuItem { title: "Вийти"; activated => { root.quit(); } }
+    }
+}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>MagType</title>
+  <rect width="512" height="512" rx="112" fill="#171717"/>
+  <g transform="translate(77.5 80) scale(17)" fill="#fafafa">
+    <rect x="8" y="3" width="5" height="10.5" rx="2.5" transform="translate(0 -1)"/>
+    <path d="M5.5 8.5a.75.75 0 0 1 1.5 0V10a3.5 3.5 0 0 0 7 0V8.500a.75.75 0 0 1 1.500 0V10a5 5 0 0 1-4.250 4.940V17.500h-1.500v-2.560A5 5 0 0 1 5.500 10z"/>
+    <rect x="7" y="17" width="7" height="1.500" rx=".75" fill="#f59e0b"/>
+  </g>
+</svg>
