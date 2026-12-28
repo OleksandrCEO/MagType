@@ -139,7 +139,24 @@
       devShells.${system}.default = pkgs.mkShell {
         buildInputs = [
           pythonEnv
-        ] ++ binPath;
+        ] ++ binPath ++ (with pkgs; [
+          # The Rust port, docs/RUST_PORT.md
+          cargo
+          rustc
+          clippy
+          rustfmt
+          # transcribe-cpp builds its C++ with cmake; the Vulkan backend needs headers, loader, glslc
+          cmake
+          shaderc
+          spirv-headers
+          vulkan-headers
+          vulkan-loader
+          # Slint
+          pkg-config
+          fontconfig
+          libxkbcommon
+          wayland
+        ]);
 
         MAGTYPE_TINYASR_DIR = "${tinyasr}";
         LD_LIBRARY_PATH = "${pkgs.lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib";

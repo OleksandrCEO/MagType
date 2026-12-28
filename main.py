@@ -65,13 +65,11 @@ class TrayIconManager:
         self.icon_manager = IconManager()
         icon_paths = self.icon_manager.get_all_icons()
 
-        self.icons = {
-            "idle": QIcon(icon_paths["idle"]),
-            "listening": QIcon(icon_paths["listening"]),
-            "transcribing": QIcon(icon_paths["transcribing"])
-        }
+        self.icons = {name: QIcon(path) for name, path in icon_paths.items()}
 
-        self.tray = QSystemTrayIcon(self.icons["idle"])
+        self.tray = QSystemTrayIcon()
+        self._apply_state("idle")
+        self.app.styleHints().colorSchemeChanged.connect(lambda _: self._apply_state(self.state))
         self.menu = QMenu()
 
         # None means Auto
@@ -132,7 +130,11 @@ class TrayIconManager:
 
     def _apply_state(self, state: str):
         """Runs in the GUI thread via the queued state_changed signal."""
-        self.tray.setIcon(self.icons[state])
+        from PyQt6.QtCore import Qt
+
+        self.state = state
+        dark = self.app.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        self.tray.setIcon(self.icons["idle-dark" if state == "idle" and dark else state])
 
     def set_state_idle(self):
         self._bridge.state_changed.emit("idle")

@@ -70,6 +70,18 @@ class DaemonTest(unittest.TestCase):
         labels = [action.text() for action in self.tray.model_group.actions()]
         self.assertEqual((labels[0], labels[-1]), ("Whisper Large Turbo", "TinyASR"))
 
+    def test_idle_icon_follows_the_theme(self) -> None:
+        from PyQt6.QtCore import Qt
+
+        dark, light = Qt.ColorScheme.Dark, Qt.ColorScheme.Light
+        cases = ((dark, "idle", "idle-dark"), (light, "idle", "idle"), (dark, "listening", "listening"))
+        for scheme, state, icon in cases:
+            # The offscreen platform has no themes to switch
+            with mock.patch.object(self.tray, "app") as app, mock.patch.object(self.tray, "tray") as tray:
+                app.styleHints.return_value.colorScheme.return_value = scheme
+                self.tray._apply_state(state)
+            tray.setIcon.assert_called_once_with(self.tray.icons[icon])
+
     def test_failed_engine_waits_for_stop(self) -> None:
         self.daemon.engine = mock.Mock(**{"transcribe.side_effect": RuntimeError("engine died")})
         chunks = iter([b"left", b"over"])

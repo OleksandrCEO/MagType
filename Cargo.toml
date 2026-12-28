@@ -1,0 +1,21 @@
+[package]
+name = "magtype"
+version = "2.0.0-alpha.1"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+regex = "1.13"
+serde_json = "1.0"
+# The settings window and the tray; no Qt backend, winit draws on every system
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-femtovg", "accessibility", "system-tray"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+# Whisper on the GPU: Metal on macOS (the crate's default there), Vulkan elsewhere; the CPU when there is no GPU
+[target.'cfg(target_os = "macos")'.dependencies]
+transcribe-cpp = "0.6"
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+transcribe-cpp = { version = "0.6", features = ["vulkan"] }

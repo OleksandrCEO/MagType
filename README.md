@@ -259,7 +259,8 @@ magtype/
 │   ├── replacements.py  # Fixes for misheard words
 │   └── tinyasr.py       # TinyASR engine (C API bindings)
 ├── icons/
-│   ├── idle.svg
+│   ├── idle.svg         # light theme
+│   ├── idle-dark.svg    # dark theme
 │   ├── listening.svg
 │   └── transcribing.svg
 ├── tests/               # python -m unittest discover tests
@@ -324,7 +325,8 @@ python -c "import sounddevice; print(sounddevice.query_devices())"
 
 ## License
 
-MIT. TinyASR, which the Nix package bundles, is licensed under GPL-3.0-or-later.
+The Rust version is licensed under GPL-3.0-or-later, see [LICENSE](LICENSE). The Python version is MIT; TinyASR, which its
+Nix package bundles, is GPL-3.0-or-later.
 
 ## Contributing
 

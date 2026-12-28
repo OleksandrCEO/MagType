@@ -16,7 +16,7 @@ from typing import Optional
 class IconManager:
     """Manages icon paths across different platforms."""
 
-    ICON_NAMES = ["idle", "listening", "transcribing"]
+    ICON_NAMES = ["idle", "idle-dark", "listening", "transcribing"]  # idle-dark: for a dark theme
 
     def __init__(self, custom_path: Optional[str] = None):
         self.system = platform.system()
