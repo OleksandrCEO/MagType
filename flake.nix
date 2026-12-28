@@ -135,7 +135,8 @@
           cargoLock.lockFile = ./Cargo.lock;
 
           nativeBuildInputs = rustTools ++ [ pkgs.makeWrapper pkgs.copyDesktopItems ];
-          buildInputs = rustLibs;
+          # nixpkgs from 26.11 on makes aws-lc-sys (TLS for the model downloads) link the system library
+          buildInputs = rustLibs ++ [ pkgs.aws-lc ];
           dontUseCmakeConfigure = true; # cmake is for transcribe-cpp, cargo calls it
           doCheck = false; # cargo test runs in the devShell
 
