@@ -1,7 +1,7 @@
 // The settings window. Design: https://claude.ai/artifact/UdLY7NThKjqVyVVuRTUq7D
 
 import { ScrollView, Palette } from "std-widgets.slint";
-import { Button, Choice, Field, Hint, Icon, IconButton, Icons, Label, Pressable, Segments, Switch, Theme, Title } from "widgets.slint";
+import { Button, Choice, Field, Hint, Icon, IconButton, Icons, Input, Label, Pressable, Segments, Switch, Theme, Title } from "widgets.slint";
 
 import "fonts/InterVariable.ttf";
 import "fonts/GeistMono-Regular.ttf";
@@ -176,6 +176,42 @@ component ModelCard inherits Rectangle {
     }
 }
 
+// A word of the vocabulary, changed in place
+component WordChip inherits Rectangle {
+    in property <string> word;
+    callback edited(string);
+    callback left();
+    callback drop();
+    height: 32px;
+    border-radius: 8px;
+    border-width: input.has-focus ? 2px : 0px;
+    border-color: Theme.muted-foreground;
+    background: Theme.muted;
+    changed word => { input.text = word; }
+    HorizontalLayout {
+        padding-left: 12px;
+        input := Input {
+            text: root.word;
+            accessible-label: "Слово";
+            edited => { root.edited(self.text); }
+            accepted => { self.clear-focus(); }
+            changed has-focus => {
+                if (!self.has-focus) {
+                    self.text = root.word; // until the file has the new one
+                    root.left();
+                }
+            }
+        }
+        IconButton {
+            label: "Видалити " + root.word;
+            path: Icons.cross;
+            size: 32px;
+            icon-size: 14px;
+            clicked => { root.drop(); }
+        }
+    }
+}
+
 component Header inherits VerticalLayout {
     vertical-stretch: 0;
     in property <string> title;
@@ -223,6 +259,8 @@ export component SettingsWindow inherits Window {
     in property <bool> words-ignored;
     in property <string> words-path;
     callback add-words(string) -> bool;
+    // What is typed over a word; the next reload saves it
+    callback word-edited(string, string);
     callback drop-word(string);
     callback open-words();
 
@@ -431,7 +469,7 @@ export component SettingsWindow inherits Window {
                     draft := Field {
                         horizontal-stretch: 1;
                         label: "Нове слово";
-                        placeholder: "Нове слово або фраза";
+                        placeholder: "Нове слово або кілька через кому";
                         accepted => { add(); }
                     }
                     Button {
@@ -446,21 +484,11 @@ export component SettingsWindow inherits Window {
                     vertical-stretch: 0;
                     spacing: 8px;
                     alignment: start;
-                    for word in root.words: Rectangle {
-                        height: 32px;
-                        border-radius: 8px;
-                        background: Theme.muted;
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            Label { text: word; }
-                            IconButton {
-                                label: "Видалити " + word;
-                                path: Icons.cross;
-                                size: 32px;
-                                icon-size: 14px;
-                                clicked => { root.drop-word(word); }
-                            }
-                        }
+                    for word in root.words: WordChip {
+                        word: word;
+                        edited(typed) => { root.word-edited(word, typed); }
+                        left => { root.reload(); }
+                        drop => { root.drop-word(word); }
                     }
                 }
 

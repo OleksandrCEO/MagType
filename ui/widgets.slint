@@ -214,6 +214,27 @@ export component Segments inherits Rectangle {
     }
 }
 
+// One line of text that can be typed, selected, copied and pasted
+export component Input inherits TextInput {
+    single-line: true;
+    vertical-alignment: center;
+    font-size: 16px;
+    color: Theme.foreground;
+    selection-background-color: Theme.primary;
+    selection-foreground-color: Theme.primary-foreground;
+    accessible-role: text-input;
+    // Slint knows Ctrl+C, V, X, A by the letter. These are the letters of the same keys in the Ukrainian and
+    // Russian layouts; there is no function for Ctrl+Z
+    key-pressed(event) => {
+        if (!event.modifiers.control || event.modifiers.alt || event.modifiers.shift) { return reject; }
+        if (event.text == "м" || event.text == "М") { self.paste(); return accept; }
+        if (event.text == "с" || event.text == "С") { self.copy(); return accept; }
+        if (event.text == "ч" || event.text == "Ч") { self.cut(); return accept; }
+        if (event.text == "ф" || event.text == "Ф") { self.select-all(); return accept; }
+        reject
+    }
+}
+
 export component Field inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> label;
@@ -250,31 +271,14 @@ export component Field inherits Rectangle {
             accessible-role: none;
         }
 
-        input := TextInput {
+        input := Input {
             property <length> offset;
             x: min(0px, max(parent.width - self.width, self.offset));
             width: max(parent.width, self.preferred-width + self.text-cursor-width);
             height: 100%;
-            single-line: true;
-            vertical-alignment: center;
-            font-size: 16px;
             font-weight: root.font-weight;
-            color: Theme.foreground;
-            selection-background-color: Theme.primary;
-            selection-foreground-color: Theme.primary-foreground;
-            accessible-role: text-input;
             accessible-label: root.label;
             accessible-placeholder-text: root.placeholder;
-            // Slint knows Ctrl+C, V, X, A by the letter. These are the letters of the same keys in the Ukrainian and
-            // Russian layouts; there is no function for Ctrl+Z
-            key-pressed(event) => {
-                if (!event.modifiers.control || event.modifiers.alt || event.modifiers.shift) { return reject; }
-                if (event.text == "м" || event.text == "М") { self.paste(); return accept; }
-                if (event.text == "с" || event.text == "С") { self.copy(); return accept; }
-                if (event.text == "ч" || event.text == "Ч") { self.cut(); return accept; }
-                if (event.text == "ф" || event.text == "Ф") { self.select-all(); return accept; }
-                reject
-            }
             // Keeps the cursor in sight when the text is wider than the field
             cursor-position-changed(cursor) => {
                 if (cursor.x + self.x < 0px) {

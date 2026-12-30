@@ -18,6 +18,8 @@ use crate::vocabulary;
 
 slint::include_modules!();
 
+const CHANGED_ELSEWHERE: &str = "Файл змінили в іншій програмі, показано його новий вміст.";
+
 type Download = (Arc<Progress>, JoinHandle<Result<(), String>>);
 
 pub struct Settings {
@@ -35,6 +37,8 @@ pub struct Settings {
     disk_models: Rc<VecModel<ModelRow>>,
     remote_models: Rc<VecModel<ModelRow>>,
     words: Rc<VecModel<SharedString>>,
+    /// A word and what is typed over it, not saved yet
+    typed: Option<(SharedString, SharedString)>,
     rules: Rc<VecModel<RuleRow>>,
     tray: Option<slint::Weak<Tray>>,
     tray_languages: Rc<VecModel<TrayChoice>>,
@@ -63,6 +67,7 @@ pub fn open(
         disk_models: Rc::default(),
         remote_models: Rc::default(),
         words: Rc::default(),
+        typed: None,
         rules: Rc::default(),
         tray: tray.map(Tray::as_weak),
         tray_languages: Rc::default(),
@@ -120,8 +125,10 @@ pub fn open(
         window.set_autostart(on);
         Ok(())
     });
-    on!(on_drop_word, |settings, _, word: SharedString| settings
-        .edit_words(|text| Some(vocabulary::remove(text, &word))));
+    on!(on_drop_word, |settings, _, word: SharedString| {
+        settings.typed.take_if(|(old, _)| *old == word);
+        settings.edit_words(|text| vocabulary::change(text, &word, ""))
+    });
     on!(on_open_words, |settings, _| open_file(&settings.words_file()));
     on!(on_add_rule, |settings, _| {
         settings.rules.insert(0, RuleRow::default());
@@ -136,6 +143,8 @@ pub fn open(
         settings.reload()
     });
 
+    let shared = settings.clone();
+    window.on_word_edited(move |word, typed| shared.borrow_mut().typed = Some((word, typed)));
     let (weak, shared) = (window.as_weak(), settings.clone());
     window.on_add_words(move |typed| {
         let result = shared.borrow_mut().edit_words(|text| vocabulary::add(text, &typed));
@@ -324,8 +333,9 @@ impl Settings {
         result
     }
 
-    /// Shows the text files again if they are not what the window knows.
+    /// Saves the word being typed and shows the text files again if they are not what the window knows.
     fn reload(&mut self) -> Result<(), String> {
+        let saved = self.save_word();
         let words = vocabulary::terms(&config::read(&self.words_file())?);
         sync(&self.words, words.into_iter().map(SharedString::from).collect());
 
@@ -338,11 +348,20 @@ impl Settings {
             self.rules.set_vec(lines.iter().map(row).collect::<Vec<_>>());
             self.rule_lines = lines.into_iter().map(Some).collect();
         }
-        Ok(())
+        saved
+    }
+
+    fn save_word(&mut self) -> Result<(), String> {
+        let Some((word, typed)) = self.typed.take() else { return Ok(()) };
+        let path = self.words_file();
+        let text = config::read(&path)?;
+        let changed = vocabulary::change(&text, &word, &typed).ok_or(CHANGED_ELSEWHERE)?;
+        if changed == text { Ok(()) } else { config::write(&path, &changed) }
     }
 
     /// `edit` returns the new text of vocabulary.txt, None to leave it.
     fn edit_words(&mut self, edit: impl FnOnce(&str) -> Option<String>) -> Result<(), String> {
+        self.save_word()?;
         let path = self.words_file();
         if let Some(text) = edit(&config::read(&path)?) {
             config::write(&path, &text)?;
@@ -386,7 +405,7 @@ impl Settings {
                 Some(changed) => changed,
                 None => {
                     self.reload()?;
-                    return Err("Файл змінили в іншій програмі, показано його новий вміст.".into());
+                    return Err(CHANGED_ELSEWHERE.into());
                 }
             },
         };
@@ -425,7 +444,7 @@ mod tests {
     use std::{env, fs};
 
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-    use slint::platform::{Clipboard, Key, Platform, WindowAdapter, WindowEvent};
+    use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 
     use super::*;
 
@@ -522,6 +541,40 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(&replacements).unwrap(), "Q:\nRust: раст\n");
         window.invoke_drop_rule(0);
+
+        // A word is copied and changed in place, also in the Ukrainian layout; commas make several of it
+        window.set_section(Section::Words);
+        let settle = || slint::platform::update_timers_and_animations(); // runs the `changed` callbacks
+        let click = |x: f32, y: f32| {
+            let (position, button) = (slint::LogicalPosition::new(x, y), PointerEventButton::Left);
+            window.window().dispatch_event(WindowEvent::PointerMoved { position });
+            window.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+            window.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+            settle();
+        };
+        let words_shown = || window.get_words().iter().map(String::from).collect::<Vec<_>>();
+        settle();
+        click(250.0, 176.0); // the first word
+        control("ф");
+        control("с");
+        press(Key::End.into());
+        press(",".into());
+        control("м");
+        press("у".into());
+        assert_eq!(words_shown(), ["Rust", "Nix"]);
+        press(Key::Return.into());
+        settle();
+        assert_eq!(words_shown(), ["Rust", "Rustу", "Nix"]);
+        assert_eq!(fs::read_to_string(&words).unwrap(), "# names\nRust, Rustу\nNix\n");
+        // Another page or button saves it too, the cross of the same word does not
+        click(250.0, 176.0);
+        press("X".into());
+        window.set_section(Section::General);
+        settle();
+        assert!(words_shown()[0].contains('X'));
+        window.invoke_word_edited("Nix".into(), "NixOS".into());
+        window.invoke_drop_word("Nix".into());
+        assert_eq!(words_shown().len(), 2);
 
         // Another model: asked for once, in the settings only when it is loaded
         settings.borrow_mut().loaded = true;
